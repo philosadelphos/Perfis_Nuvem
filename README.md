@@ -43,7 +43,7 @@ confirmadas por verificação independente):
 |---|---|---|
 | Envolve uma face de dentro (h − t_f, h − 2t_f) | catálogo entre lido − 6,0 e lido + 1,0 | lê-se 2 a 5 mm por excesso (tinta + incidência oblíqua) |
 | Entre faces de fora (h, tubos) | ± 3,5 | sem desvio sistemático; alturas com referência de contacto leem ~+3 |
-| Larguras e abas (**minorantes**) | entre lido − 1,5 e lido + 20 | a nuvem perde os bordos: a leitura é um mínimo (uma largura lida de 263 exclui b = 260 sozinha) |
+| Larguras e abas (**minorantes**) | entre lido − 1,5 e lido + 20 | a nuvem perde os bordos: a leitura é um mínimo (uma largura lida de 275 exclui b = 260 sozinha, desde que a banda medida seja a face da peça e não uma parede, um elemento encostado ou um corte da nuvem) |
 | Espessuras | ± 1,5 | |
 
 As janelas editam-se na «Afinação» da página.
