@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Perfis da Nuvem — identificar secções a partir de medições em nuvens de pontos</title>
+<meta name="claude:search" content="Ferramenta para identificar perfis metálicos laminados (IPE, HEA, HEB, HEM, UPN, UPE, cantoneiras, T e tubos) a partir de medições feitas em nuvens de pontos no CloudCompare. Introduzem-se medições como h menos tf, larguras minorantes e espessuras, com correção automática de peças inclinadas, e a página devolve os perfis de catálogo compatíveis, os excluídos por pouco e a medição que desempata. Formulário técnico sóbrio, em português de Portugal. Também conhecida como identificador de secções do PC2CAD.">
+<style>
+:root {
+  --fundo: #faf9f6; --papel: #ffffff; --tinta: #1e2126; --suave: #6a7076;
+  --borda: #d8d5ce; --realce: #0a5a8a; --realce-fundo: #e8f1f7;
+  --ok: #1a7a3c; --aviso-fundo: #fdf3e3; --aviso-borda: #d9a94c;
+  --sugestao-fundo: #eaf5ec; --sugestao-borda: #5aa571;
+  --etq-interior: #8a4b0a; --etq-exterior: #0a5a8a; --etq-minorante: #6b3fa0; --etq-espessura: #1a7a3c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fundo: #15171a; --papel: #1e2126; --tinta: #e8e6e1; --suave: #9aa0a6;
+    --borda: #3a3f45; --realce: #6ab0d8; --realce-fundo: #203542;
+    --ok: #7ac48f; --aviso-fundo: #3a3020; --aviso-borda: #a9843c;
+    --sugestao-fundo: #20352a; --sugestao-borda: #4a8560;
+    --etq-interior: #d8a060; --etq-exterior: #6ab0d8; --etq-minorante: #b48ad8; --etq-espessura: #7ac48f;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fundo); color: var(--tinta);
+  font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.35rem; margin: 0.4rem 0 0.1rem; }
+h2 { font-size: 1.05rem; margin: 1.2rem 0 0.5rem; }
+h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
+.suave { color: var(--suave); font-size: 0.88em; }
+.cartao { background: var(--papel); border: 1px solid var(--borda); border-radius: 10px;
+  padding: 0.9rem 1rem; margin: 0.8rem 0; }
+#familias { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
+.familia { cursor: pointer; }
+.medida { border-top: 1px solid var(--borda); padding: 0.55rem 0; }
+.medida:first-child { border-top: none; }
+.medida-cab { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+.medida-rotulo { font-weight: 600; }
+.etq { font-size: 0.72rem; border: 1px solid currentColor; border-radius: 99px;
+  padding: 0 0.5em; white-space: nowrap; }
+.etq-interior { color: var(--etq-interior); } .etq-exterior { color: var(--etq-exterior); }
+.etq-minorante { color: var(--etq-minorante); } .etq-espessura { color: var(--etq-espessura); }
+.medida-faces { color: var(--suave); font-size: 0.85rem; margin: 0.1rem 0 0.3rem; }
+.medida-campos { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+input[type="text"], select { font: inherit; color: inherit; background: var(--fundo);
+  border: 1px solid var(--borda); border-radius: 6px; padding: 0.3rem 0.5rem; }
+input.valor { width: 7.5rem; }
+input[data-af] { width: 5rem; }
+.corrigido { color: var(--realce); font-size: 0.88rem; }
+button { font: inherit; color: var(--tinta); background: var(--papel);
+  border: 1px solid var(--borda); border-radius: 8px; padding: 0.35rem 0.9rem; cursor: pointer; }
+button:hover { border-color: var(--realce); color: var(--realce); }
+table { border-collapse: collapse; width: 100%; margin: 0.4rem 0; }
+th, td { text-align: left; padding: 0.3rem 0.55rem; border-bottom: 1px solid var(--borda);
+  font-size: 0.92rem; }
+th { font-weight: 600; }
+.caixa { border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.6rem 0; }
+.aviso { background: var(--aviso-fundo); border: 1px solid var(--aviso-borda); }
+.sugestao { background: var(--sugestao-fundo); border: 1px solid var(--sugestao-borda); }
+details { margin: 0.6rem 0; }
+summary { cursor: pointer; font-weight: 600; }
+#theta { width: 5rem; }
+#afinacao-campos { display: grid; grid-template-columns: 1fr; gap: 0.35rem; }
+#afinacao-campos label { display: flex; justify-content: space-between; gap: 0.6rem;
+  align-items: center; font-size: 0.9rem; }
+@media (min-width: 700px) { #afinacao-campos { grid-template-columns: 1fr 1fr; } }
+footer { color: var(--suave); font-size: 0.8rem; margin: 1.5rem 0 1rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Perfis da Nuvem</h1>
+<p class="suave">Identificar secções a partir de medições em nuvens de pontos (CloudCompare),
+onde quase nunca se mede a dimensão do catálogo: mede-se <strong>h − t<sub>f</sub></strong>
+(uma face de fora e uma de dentro), larguras que só pecam por defeito, espessuras em bordos.
+Catálogos do projeto Steel&nbsp;Frames (EN&nbsp;10365, EN&nbsp;10056‑1,
+EN&nbsp;10055, EN&nbsp;10219).</p>
+
+<details>
+<summary>Como medir no CloudCompare (e porquê estas janelas)</summary>
+<div class="cartao">
+<p><strong>A armadilha do h − t<sub>f</sub>.</strong> Do chão, o scanner vê a face de fora de um
+banzo e a face de <em>dentro</em> do outro (a de cima está tapada pela madre, pelo painel ou
+pela parede). Picar «as duas faces» dá h − t<sub>f</sub>, não h — e um valor que não bate em
+nenhum h de catálogo é o primeiro sinal disso (127 não é um perfil: é um HEA 140 medido entre
+faces). Registe sempre que par de faces picou.</p>
+<p><strong>Janelas calibradas em obra</strong> (duas obras medidas em 2026): distâncias que envolvem
+uma face de dentro leem-se 2 a 5 mm <em>por excesso</em> (tinta nas duas superfícies, incidência
+oblíqua) — janela assimétrica; distâncias entre faces de fora não têm desvio (montantes HEA 100:
+96,1 lidos para 96 de catálogo); larguras e abas perdem os bordos e são <em>minorantes</em> —
+uma largura lida de 262,6 exclui b = 260 sozinha, mas 126 lidos não escolhem entre 120 e 140.</p>
+<p><strong>Peças inclinadas.</strong> Num corte vertical que contém o eixo da peça, as faces são
+paralelas ao eixo. Medindo na horizontal, a distância perpendicular é
+d<sub>⊥</sub> = d<sub>h</sub> × sin θ; medindo na vertical, d<sub>⊥</sub> = d<sub>v</sub> × cos θ
+(θ = inclinação da peça em relação à horizontal). A página corrige automaticamente: escolha o
+modo em cada medição e dê o θ.</p>
+<p><strong>Na dúvida entre dois perfis, atenção à tração</strong>: «o menor» não é sempre o
+conservador (o HEB 120 tem mais 8 % de área do que o HEA 140). O desempate certo é outra
+medição — espessura do banzo, alma, ou altura total com referência de contacto — ou a fita no
+local.</p>
+</div>
+</details>
+
+<h2>1. Família do perfil</h2>
+<div class="cartao">
+  <div id="familias"></div>
+  <p class="suave" id="nota-familia"></p>
+</div>
+
+<h2>2. Medições (mm)</h2>
+<div class="cartao">
+  <p>Inclinação da peça em relação à horizontal:
+    <input type="text" inputmode="decimal" id="theta" placeholder="graus"> °
+    <span class="suave">(só é usada nas medições marcadas como horizontais ou verticais;
+    peça vertical = 90°)</span></p>
+  <div id="medidas"></div>
+  <p><button id="limpar">Limpar as medições</button></p>
+</div>
+
+<h2>3. Perfis possíveis</h2>
+<div class="cartao" id="resultados"></div>
+
+<details>
+<summary>Afinação das janelas (mm)</summary>
+<div class="cartao">
+  <div id="afinacao-campos"></div>
+  <p><button id="repor-afinacao">Repor os valores de obra</button></p>
+  <p class="suave">Origem dos valores por omissão: calibração em duas obras medidas em 2026:
+  obra 1 (pilares HEA 220 conhecidos: h − t<sub>f</sub> +2 a +5 mm, banzo −4 a −9 mm, alma −0,4 mm)
+  e obra 2 (montantes HEA 100: faces de fora sem desvio; faces de dentro +2,5 a +4 mm;
+  larguras sub-lidas até 14 mm).</p>
+</div>
+</details>
+
+<footer>Perfis da Nuvem — ferramenta de apoio ao PC2CAD. Os resultados são candidatos
+a confirmar no local (fita ou paquímetro); a decisão final é do projetista.</footer>
+</main>
+<script src="js/perfis.js"></script>
+<script src="js/perfis-u.js"></script>
+<script src="js/perfis-lt.js"></script>
+<script src="js/perfis-tubulares.js"></script>
+<script src="js/identificar.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
