@@ -28,7 +28,8 @@
 
   var estado = recuperar();
   if (!estado.familia || !Identificar.FAMILIAS[estado.familia]) estado.familia = "IH";
-  if (!estado.af) estado.af = Object.assign({}, Identificar.AFINACAO_OMISSAO);
+  // quem já cá tinha afinação guardada recebe as janelas que entretanto apareceram
+  estado.af = Object.assign({}, Identificar.AFINACAO_OMISSAO, estado.af);
   if (!estado.valores) estado.valores = {};   // por família: {chave: {texto, modo}}
   if (estado.theta === undefined) estado.theta = "";
 
@@ -86,8 +87,8 @@
   }
 
   function nomeTipo(tipo) {
-    return { interior: "face de dentro", exterior: "faces de fora",
-             minorante: "minorante", espessura: "espessura" }[tipo] || tipo;
+    return { interior: "face de dentro", interior2: "duas faces de dentro", exterior: "faces de fora",
+             minorante: "minorante", espessura: "espessura", entre_faces: "entre faces" }[tipo] || tipo;
   }
 
   function aoMudar() {
@@ -105,8 +106,9 @@
 
   // --- afinação ----------------------------------------------------------------
   var CAMPOS_AF = [
-    ["interior_abaixo", "face de dentro: catálogo até … mm abaixo da leitura"],
-    ["interior_acima", "face de dentro: … mm acima"],
+    ["interior_abaixo", "face de dentro: catálogo até … mm abaixo da leitura (tf entre faces: acima)"],
+    ["interior_acima", "face de dentro: … mm acima (tf entre faces: abaixo)"],
+    ["interior2_abaixo", "duas faces de dentro (h − 2tf): catálogo até … mm abaixo"],
     ["exterior", "faces de fora: ± … mm"],
     ["minorante_abaixo", "largura/aba: catálogo até … mm abaixo da leitura"],
     ["minorante_acima", "largura/aba: a nuvem pode sub-ler até … mm"],

@@ -6,73 +6,12 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Perfis da Nuvem — identificar secções a partir de medições em nuvens de pontos</title>
 <meta name="claude:search" content="Ferramenta para identificar perfis metálicos laminados (IPE, HEA, HEB, HEM, UPN, UPE, cantoneiras, T e tubos) a partir de medições feitas em nuvens de pontos no CloudCompare. Introduzem-se medições como h menos tf, larguras minorantes e espessuras, com correção automática de peças inclinadas, e a página devolve os perfis de catálogo compatíveis, os excluídos por pouco e a medição que desempata. Formulário técnico sóbrio, em português de Portugal. Também conhecida como identificador de secções do PC2CAD.">
-<style>
-:root {
-  --fundo: #faf9f6; --papel: #ffffff; --tinta: #1e2126; --suave: #6a7076;
-  --borda: #d8d5ce; --realce: #0a5a8a; --realce-fundo: #e8f1f7;
-  --ok: #1a7a3c; --aviso-fundo: #fdf3e3; --aviso-borda: #d9a94c;
-  --sugestao-fundo: #eaf5ec; --sugestao-borda: #5aa571;
-  --etq-interior: #8a4b0a; --etq-exterior: #0a5a8a; --etq-minorante: #6b3fa0; --etq-espessura: #1a7a3c;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --fundo: #15171a; --papel: #1e2126; --tinta: #e8e6e1; --suave: #9aa0a6;
-    --borda: #3a3f45; --realce: #6ab0d8; --realce-fundo: #203542;
-    --ok: #7ac48f; --aviso-fundo: #3a3020; --aviso-borda: #a9843c;
-    --sugestao-fundo: #20352a; --sugestao-borda: #4a8560;
-    --etq-interior: #d8a060; --etq-exterior: #6ab0d8; --etq-minorante: #b48ad8; --etq-espessura: #7ac48f;
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--fundo); color: var(--tinta);
-  font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
-main { max-width: 980px; margin: 0 auto; padding: 1rem; }
-h1 { font-size: 1.35rem; margin: 0.4rem 0 0.1rem; }
-h2 { font-size: 1.05rem; margin: 1.2rem 0 0.5rem; }
-h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
-.suave { color: var(--suave); font-size: 0.88em; }
-.cartao { background: var(--papel); border: 1px solid var(--borda); border-radius: 10px;
-  padding: 0.9rem 1rem; margin: 0.8rem 0; }
-#familias { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
-.familia { cursor: pointer; }
-.medida { border-top: 1px solid var(--borda); padding: 0.55rem 0; }
-.medida:first-child { border-top: none; }
-.medida-cab { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
-.medida-rotulo { font-weight: 600; }
-.etq { font-size: 0.72rem; border: 1px solid currentColor; border-radius: 99px;
-  padding: 0 0.5em; white-space: nowrap; }
-.etq-interior { color: var(--etq-interior); } .etq-exterior { color: var(--etq-exterior); }
-.etq-minorante { color: var(--etq-minorante); } .etq-espessura { color: var(--etq-espessura); }
-.medida-faces { color: var(--suave); font-size: 0.85rem; margin: 0.1rem 0 0.3rem; }
-.medida-campos { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
-input[type="text"], select { font: inherit; color: inherit; background: var(--fundo);
-  border: 1px solid var(--borda); border-radius: 6px; padding: 0.3rem 0.5rem; }
-input.valor { width: 7.5rem; }
-input[data-af] { width: 5rem; }
-.corrigido { color: var(--realce); font-size: 0.88rem; }
-button { font: inherit; color: var(--tinta); background: var(--papel);
-  border: 1px solid var(--borda); border-radius: 8px; padding: 0.35rem 0.9rem; cursor: pointer; }
-button:hover { border-color: var(--realce); color: var(--realce); }
-table { border-collapse: collapse; width: 100%; margin: 0.4rem 0; }
-th, td { text-align: left; padding: 0.3rem 0.55rem; border-bottom: 1px solid var(--borda);
-  font-size: 0.92rem; }
-th { font-weight: 600; }
-.caixa { border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.6rem 0; }
-.aviso { background: var(--aviso-fundo); border: 1px solid var(--aviso-borda); }
-.sugestao { background: var(--sugestao-fundo); border: 1px solid var(--sugestao-borda); }
-details { margin: 0.6rem 0; }
-summary { cursor: pointer; font-weight: 600; }
-#theta { width: 5rem; }
-#afinacao-campos { display: grid; grid-template-columns: 1fr; gap: 0.35rem; }
-#afinacao-campos label { display: flex; justify-content: space-between; gap: 0.6rem;
-  align-items: center; font-size: 0.9rem; }
-@media (min-width: 700px) { #afinacao-campos { grid-template-columns: 1fr 1fr; } }
-footer { color: var(--suave); font-size: 0.8rem; margin: 1.5rem 0 1rem; }
-</style>
+<link rel="stylesheet" href="css/estilo.css">
 </head>
 <body>
 <main>
 <h1>Perfis da Nuvem</h1>
+<nav><a href="index.html" aria-current="page">Introduzir medições</a><a href="ajustar.html">Ajustar sobre a nuvem</a></nav>
 <p class="suave">Identificar secções a partir de medições em nuvens de pontos (CloudCompare),
 onde quase nunca se mede a dimensão do catálogo: mede-se <strong>h − t<sub>f</sub></strong>
 (uma face de fora e uma de dentro), larguras que só pecam por defeito, espessuras em bordos.

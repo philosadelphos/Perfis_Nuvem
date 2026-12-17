@@ -1,0 +1,37 @@
+main.larga { max-width: 1320px; }
+#largada.sobre { border-color: var(--realce); background: var(--realce-fundo); }
+.ficheiro { display: inline-block; font-weight: 600; margin-right: 0.6rem; cursor: pointer; position: relative;
+  border: 1px solid var(--realce); color: var(--realce); border-radius: 8px; padding: 0.35rem 0.9rem; }
+.ficheiro:hover, .ficheiro:focus-within { background: var(--realce-fundo); }
+.ficheiro:focus-within { outline: 2px solid var(--realce); outline-offset: 1px; }
+.ficheiro input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#info { margin-top: 0.4rem; font-size: 0.92rem; }
+.colunas { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
+@media (min-width: 1000px) { .colunas { grid-template-columns: minmax(0, 1fr) 400px; } }
+.colunas .cartao { margin: 0; }
+.barra { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0.2rem 0 0.6rem; font-size: 0.92rem; }
+.grupo { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; }
+#familia { gap: 1rem; margin-bottom: 0.4rem; }
+#vistas button, #recortar, #todos { padding: 0.25rem 0.7rem; }
+#vistas button.ativa, #recortar.ativa { background: var(--realce-fundo); border-color: var(--realce); color: var(--realce); }
+#graus { width: 4rem; }
+#tela { display: block; width: 100%; height: 560px; border: 1px solid var(--borda); border-radius: 8px;
+  background: var(--papel); touch-action: none; cursor: grab; }
+#tela:focus-visible { outline: 2px solid var(--realce); outline-offset: 1px; }
+@media (max-width: 600px) { #tela { height: 420px; } }
+.linha { display: grid; grid-template-columns: auto 1fr auto auto; gap: 0.1rem 0.5rem; align-items: center;
+  border-top: 1px solid var(--borda); padding: 0.35rem 0.2rem; }
+.linha.escolhida { background: var(--realce-fundo); }
+.linha .nome { font-size: 0.92rem; font-weight: 600; }
+.linha .nome button { all: unset; cursor: pointer; }
+.linha .nome button:focus-visible { outline: 2px solid var(--realce); }
+.linha input.pos { width: 4.8rem; text-align: right; padding: 0.15rem 0.4rem; }
+.linha .troca { padding: 0.1rem 0.5rem; font-size: 0.82rem; }
+.linha .dados { grid-column: 2 / -1; font-size: 0.8rem; color: var(--suave); }
+.linha.inativa .nome { color: var(--suave); font-weight: 400; }
+.cor-fora { color: var(--etq-exterior); } .cor-dentro { color: var(--etq-interior); }
+.cor-bordo { color: var(--etq-minorante); } .cor-alma { color: var(--etq-espessura); }
+#painel h2 { margin: 0.6rem 0 0.4rem; }
+#painel h2:first-child { margin-top: 0; }
+#perfis tr.desenhado { background: var(--realce-fundo); }
+#perfis { overflow-x: auto; }

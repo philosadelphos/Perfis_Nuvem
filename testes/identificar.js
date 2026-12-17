@@ -112,6 +112,20 @@ ok(nomes(r).some(d => d.indexOf("T 5") === 0),
 r = Identificar.identificar("TUBO", [{ chave: "dmaior", valor: 130.5 }, { chave: "dmenor", valor: 129 }]);
 ok(nomes(r).some(d => d.indexOf("SHS 130×130") === 0), "tubo: 130,5/129 apanha SHS 130");
 
+// --- tf entre faces e ordenação --------------------------------------------------------
+console.log("Desvio esperado");
+r = Identificar.identificar("IH", [{ chave: "hmtf", valor: 127.4 }]);
+ok(nomes(r)[0] === "HEA 140" && nomes(r).includes("HEB 140"),
+   "h−tf 127,4: HEA 140 à frente do HEB 140, que continua compatível");
+r = Identificar.identificar("IH", [{ chave: "h", valor: 97.2 }, { chave: "b", valor: 97 }, { chave: "tff", valor: 5.2 }]);
+ok(nomes(r)[0] === "HEA 100", "h 97,2 + b 97 + tf entre faces 5,2: HEA 100 (tf 8)");
+
+// UPN 120 (h − 2tf = 102) visto só por dentro: leu-se 111,7
+r = Identificar.identificar("U", [{ chave: "hm2tf", valor: 111.7 }]);
+ok(nomes(r).includes("UPN 120"), "h−2tf 111,7: UPN 120 (102) compatível");
+r = Identificar.identificar("U", [{ chave: "hm2tf", valor: 112.5 }]);
+ok(!nomes(r).includes("UPN 120"), "h−2tf 112,5: UPN 120 já não");
+
 // --- janelas editáveis ---------------------------------------------------------------
 console.log("Afinação");
 const af = Object.assign({}, Identificar.AFINACAO_OMISSAO, { interior_abaixo: 1.0 });

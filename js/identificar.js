@@ -10,10 +10,17 @@
  * (duas obras medidas em 2026):
  *   interior   — envolve uma face de dentro: lê-se 2 a 5 mm por excesso
  *                (tinta nas duas superfícies + incidência oblíqua);
+ *   interior2  — entre duas faces de dentro (h − 2tf): o mesmo excesso, a dobrar;
  *   exterior   — entre faces de fora: sem desvio sistemático;
  *   minorante  — larguras e abas: a nuvem perde os bordos, a leitura é um
  *                mínimo da dimensão real;
- *   espessura  — espessuras lidas em bordos.
+ *   espessura  — espessuras lidas em bordos;
+ *   entre_faces — espessura do banzo tirada da distância entre a face de fora e a
+ *                de dentro: é o desvio do «interior» ao contrário, lê-se por
+ *                defeito (4,0 a 6,4 mm num HEA 100, que tem 8,0).
+ *
+ * A pontuação mede a distância ao desvio ESPERADO de cada tipo, não a zero:
+ * h − tf = 127,4 é a leitura normal de um HEA 140 (124,5), não de um HEB 140 (128).
  *
  * Correção de inclinação: uma peça inclinada θ em relação à horizontal, medida
  * num corte vertical que contém o eixo, tem as faces paralelas ao eixo; a
@@ -31,6 +38,7 @@ var Identificar = (function () {
   var AFINACAO_OMISSAO = {
     interior_abaixo: 6.0,   // catálogo pode estar até isto ABAIXO da leitura
     interior_acima: 1.0,    // ... e até isto acima
+    interior2_abaixo: 10.0, // com duas faces de dentro (h − 2tf) o desvio é a dobrar
     exterior: 3.5,          // simétrica (alturas com referência de contacto leem +3)
     minorante_abaixo: 1.5,  // catálogo quase nunca está abaixo da leitura
     minorante_acima: 20.0,  // quanto a nuvem pode sub-ler uma largura (visto até 17)
@@ -41,11 +49,19 @@ var Identificar = (function () {
     af = af || AFINACAO_OMISSAO;
     switch (tipo) {
       case "interior": return { abaixo: af.interior_abaixo, acima: af.interior_acima };
+      case "interior2": return { abaixo: af.interior2_abaixo, acima: af.interior_acima };
       case "exterior": return { abaixo: af.exterior, acima: af.exterior };
       case "minorante": return { abaixo: af.minorante_abaixo, acima: af.minorante_acima };
       case "espessura": return { abaixo: af.espessura, acima: af.espessura };
+      case "entre_faces": return { abaixo: af.interior_acima, acima: af.interior_abaixo };
     }
     throw new Error("tipo de janela desconhecido: " + tipo);
+  }
+
+  // Desvio esperado (catálogo − leitura, mm), limitado à janela em uso.
+  var DESVIO_ESPERADO = { interior: -3.0, interior2: -6.0, entre_faces: 3.0 };
+  function esperado(tipo, j) {
+    return Math.min(j.acima, Math.max(-j.abaixo, DESVIO_ESPERADO[tipo] || 0));
   }
 
   // --- correção de inclinação ----------------------------------------------
@@ -73,7 +89,7 @@ var Identificar = (function () {
     ["IPE", "HEA", "HEB", "HEM"].forEach(function (serie) {
       if (!PERFIS[serie]) return;
       PERFIS[serie].linhas.forEach(function (l) {
-        out.push({ des: l[0], serie: serie, dims: { h: l[1], b: l[2], tw: l[3], tf: l[4] } });
+        out.push({ des: l[0], serie: serie, dims: { h: l[1], b: l[2], tw: l[3], tf: l[4], r: l[5] } });
       });
     });
     return out;
@@ -84,7 +100,9 @@ var Identificar = (function () {
     ["UPN", "UPE"].forEach(function (serie) {
       if (!PERFIS_U[serie]) return;
       PERFIS_U[serie].linhas.forEach(function (l) {
-        out.push({ des: l[0], serie: serie, dims: { h: l[1], b: l[2], tw: l[3], tf: l[4] } });
+        // inc: inclinação da face de dentro do banzo (só no UPN), para o desenho
+        var inc = serie === "UPN" ? (l[1] <= 300 ? 0.08 : 0.05) : 0;
+        out.push({ des: l[0], serie: serie, dims: { h: l[1], b: l[2], tw: l[3], tf: l[4], r: l[5], inc: inc } });
       });
     });
     return out;
@@ -93,10 +111,10 @@ var Identificar = (function () {
   function candidatosL() {
     var out = [];
     PERFIS_LT.Liguais.linhas.forEach(function (l) {
-      out.push({ des: l[0], serie: "L iguais", dims: { amaior: l[1], amenor: l[1], t: l[2] } });
+      out.push({ des: l[0], serie: "L iguais", dims: { amaior: l[1], amenor: l[1], t: l[2], r: l[3] } });
     });
     PERFIS_LT.Ldesiguais.linhas.forEach(function (l) {
-      out.push({ des: l[0], serie: "L desiguais", dims: { amaior: l[1], amenor: l[2], t: l[3] } });
+      out.push({ des: l[0], serie: "L desiguais", dims: { amaior: l[1], amenor: l[2], t: l[3], r: l[4] } });
     });
     return out;
   }
@@ -145,13 +163,16 @@ var Identificar = (function () {
           tipo: "exterior", cat: function (d) { return d.h; } },
         { chave: "hm2tf", rotulo: "h − 2·tf, entre faces de dentro",
           faces: "as duas faces de DENTRO dos banzos (raro: vão livre entre banzos)",
-          tipo: "interior", cat: function (d) { return d.h - 2 * d.tf; } },
+          tipo: "interior2", cat: function (d) { return d.h - 2 * d.tf; } },
         { chave: "b", rotulo: "b, largura do banzo (minorante)",
           faces: "largura vista do banzo — a nuvem perde os bordos: a leitura é um MÍNIMO (lê 95 num banzo de 100)",
           tipo: "minorante", cat: function (d) { return d.b; } },
         { chave: "tf", rotulo: "tf, espessura do banzo",
           faces: "espessura lida num bordo acessível do banzo (beirado, topo)",
           tipo: "espessura", cat: function (d) { return d.tf; } },
+        { chave: "tff", rotulo: "tf, entre as duas faces do banzo",
+          faces: "distância entre a face de FORA e a face de DENTRO do mesmo banzo, vistas de lados diferentes — lê-se uns 3 mm por DEFEITO",
+          tipo: "entre_faces", cat: function (d) { return d.tf; } },
         { chave: "tw", rotulo: "tw, espessura da alma",
           faces: "espessura da alma, vista de topo ou num furo/recorte",
           tipo: "espessura", cat: function (d) { return d.tw; } }
@@ -170,13 +191,16 @@ var Identificar = (function () {
           tipo: "exterior", cat: function (d) { return d.h; } },
         { chave: "hm2tf", rotulo: "h − 2·tf, entre faces de dentro",
           faces: "as duas faces de DENTRO dos banzos",
-          tipo: "interior", cat: function (d) { return d.h - 2 * d.tf; } },
+          tipo: "interior2", cat: function (d) { return d.h - 2 * d.tf; } },
         { chave: "b", rotulo: "b, largura do banzo (minorante)",
           faces: "largura vista do banzo — leitura é um mínimo",
           tipo: "minorante", cat: function (d) { return d.b; } },
         { chave: "tf", rotulo: "tf, espessura do banzo",
           faces: "espessura num bordo acessível (no UPN, valor a meio do banzo)",
           tipo: "espessura", cat: function (d) { return d.tf; } },
+        { chave: "tff", rotulo: "tf, entre as duas faces do banzo",
+          faces: "distância entre a face de FORA e a face de DENTRO do mesmo banzo, vistas de lados diferentes — lê-se uns 3 mm por DEFEITO",
+          tipo: "entre_faces", cat: function (d) { return d.tf; } },
         { chave: "tw", rotulo: "tw, espessura da alma",
           faces: "espessura da alma",
           tipo: "espessura", cat: function (d) { return d.tw; } }
@@ -254,7 +278,7 @@ var Identificar = (function () {
         desvios.push({ chave: med.chave, rotulo: def.rotulo, lido: med.valor,
                        cat: cat, desvio: d, ok: ok, janela: j });
         if (!ok) fora.push(desvios[desvios.length - 1]);
-        score += Math.pow(d / meia, 2);
+        score += Math.pow((d - esperado(def.tipo, j)) / meia, 2);
       });
       score = medidas.length ? Math.sqrt(score / medidas.length) : 0;
       return { des: c.des, serie: c.serie, dims: c.dims,
@@ -279,6 +303,7 @@ var Identificar = (function () {
     if (compativeis.length > 1) {
       var usadas = {};
       medidas.forEach(function (m) { usadas[m.chave] = true; });
+      if (usadas.tf || usadas.tff) usadas.tf = usadas.tff = true;   // a mesma grandeza
       var melhor = null;
       fam.medidas.forEach(function (def) {
         if (usadas[def.chave]) return;
@@ -309,6 +334,7 @@ var Identificar = (function () {
     AFINACAO_OMISSAO: AFINACAO_OMISSAO,
     FAMILIAS: FAMILIAS,
     janela: janela,
+    esperado: esperado,
     corrigir: corrigir,
     identificar: identificar
   };

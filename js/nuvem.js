@@ -1,0 +1,805 @@
+/*
+ * Perfis da Nuvem — amostras de nuvem de pontos (sem DOM, testável em node).
+ *
+ * Lê um LAS, encontra o eixo da peça, roda a nuvem para a secção e procura as
+ * faces: banzos e alma de um I, H ou U; abas de uma cantoneira.
+ *
+ * Eixo: todas as faces de um perfil são paralelas ao eixo, logo o eixo é a
+ * direção perpendicular a todas as normais locais. A direção principal dos
+ * pontos (PCA) não serve: numa amostra curta a maior dimensão é a da secção.
+ * O resultado afina-se com a inclinação residual das próprias faces.
+ *
+ * Referencial da secção (mm, centrado na amostra):
+ *   u — perpendicular aos banzos (direção de h), virado para cima;
+ *   v — paralelo aos banzos (direção de b);
+ *   s — ao longo do eixo.
+ */
+"use strict";
+
+var Nuvem = (function () {
+
+  var MAX_PONTOS = 40000;   // acima disto, a amostra é reduzida por igual
+
+  // --- leitura de LAS ---------------------------------------------------------
+  function lerLAS(buffer) {
+    var dv = new DataView(buffer);
+    if (buffer.byteLength < 227 || dv.getUint32(0, false) !== 0x4C415346) {
+      throw new Error("o ficheiro não é um LAS");
+    }
+    var menor = dv.getUint8(25);
+    var inicio = dv.getUint32(96, true);
+    var formato = dv.getUint8(104);
+    var tamanho = dv.getUint16(105, true);
+    if (formato & 0xC0) {
+      throw new Error("o ficheiro está comprimido (LAZ): guarde-o como LAS no CloudCompare");
+    }
+    var n = dv.getUint32(107, true);
+    if (menor >= 4 && buffer.byteLength >= 255) {
+      var n14 = dv.getUint32(247, true) + dv.getUint32(251, true) * 4294967296;
+      if (n14 > 0) n = n14;
+    }
+    if (!n) throw new Error("o ficheiro não tem pontos");
+    if (tamanho < 20 || inicio + n * tamanho > buffer.byteLength) {
+      throw new Error("o ficheiro está incompleto");
+    }
+    var esc = [131, 139, 147].map(function (p) { return dv.getFloat64(p, true); });
+    var off = [155, 163, 171].map(function (p) { return dv.getFloat64(p, true); });
+    var passo = Math.max(1, n / MAX_PONTOS);
+    var m = Math.floor(n / passo);
+    // origem no primeiro ponto, em inteiros: não se perde precisão com coordenadas grandes
+    var o = [0, 4, 8].map(function (d) { return dv.getInt32(inicio + d, true); });
+    var xyz = new Float64Array(3 * m);
+    for (var i = 0; i < m; i++) {
+      var p = inicio + Math.floor(i * passo) * tamanho;
+      for (var k = 0; k < 3; k++) {
+        xyz[3 * i + k] = (dv.getInt32(p + 4 * k, true) - o[k]) * esc[k] * 1000;   // mm
+      }
+    }
+    return { xyz: xyz, n: m, total: n,
+             origem: o.map(function (v, k) { return v * esc[k] + off[k]; }) };
+  }
+
+  // --- álgebra --------------------------------------------------------------
+  function escalar(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function externo(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  }
+  function unitario(a) {
+    var m = Math.sqrt(escalar(a, a));
+    return [a[0] / m, a[1] / m, a[2] / m];
+  }
+
+  // Valores e vetores próprios de uma matriz simétrica 3×3 (Jacobi), por ordem crescente.
+  function proprios(M) {
+    var A = [M[0].slice(), M[1].slice(), M[2].slice()];
+    var V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    var pares = [[0, 1], [0, 2], [1, 2]];
+    for (var volta = 0; volta < 30; volta++) {
+      var fora = Math.abs(A[0][1]) + Math.abs(A[0][2]) + Math.abs(A[1][2]);
+      if (fora <= 1e-14 * (Math.abs(A[0][0]) + Math.abs(A[1][1]) + Math.abs(A[2][2]))) break;
+      for (var q = 0; q < 3; q++) {
+        var i = pares[q][0], j = pares[q][1];
+        if (A[i][j] === 0) continue;
+        var th = (A[j][j] - A[i][i]) / (2 * A[i][j]);
+        var t = (th >= 0 ? 1 : -1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+        var c = 1 / Math.sqrt(t * t + 1), s = t * c, k, x, y;
+        for (k = 0; k < 3; k++) { x = A[k][i]; y = A[k][j]; A[k][i] = c * x - s * y; A[k][j] = s * x + c * y; }
+        for (k = 0; k < 3; k++) { x = A[i][k]; y = A[j][k]; A[i][k] = c * x - s * y; A[j][k] = s * x + c * y; }
+        for (k = 0; k < 3; k++) { x = V[k][i]; y = V[k][j]; V[k][i] = c * x - s * y; V[k][j] = s * x + c * y; }
+      }
+    }
+    return [0, 1, 2].map(function (k) {
+      return { valor: A[k][k], vetor: [V[0][k], V[1][k], V[2][k]] };
+    }).sort(function (a, b) { return a.valor - b.valor; });
+  }
+
+  function mediana(lista) {
+    if (!lista.length) return NaN;
+    var l = Array.prototype.slice.call(lista).sort(function (a, b) { return a - b; });
+    var m = l.length >> 1;
+    return l.length % 2 ? l[m] : (l[m - 1] + l[m]) / 2;
+  }
+
+  function quantil(lista, f) {
+    var l = Array.prototype.slice.call(lista).sort(function (a, b) { return a - b; });
+    var x = f * (l.length - 1), i = Math.floor(x);
+    return i + 1 < l.length ? l[i] + (x - i) * (l[i + 1] - l[i]) : l[i];
+  }
+
+  // --- normais locais ---------------------------------------------------------
+  // Plano dos k vizinhos mais próximos; a procura faz-se numa grelha de cubos.
+  function normais(xyz, n, k) {
+    var min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity], i, d;
+    for (i = 0; i < n; i++) for (d = 0; d < 3; d++) {
+      var x = xyz[3 * i + d];
+      if (x < min[d]) min[d] = x;
+      if (x > max[d]) max[d] = x;
+    }
+    var dim = max.map(function (m, e) { return Math.max(m - min[e], 1); });
+    // lado do cubo: parte de uma estimativa e encolhe até haver poucos pontos por cubo
+    var area = dim[0] * dim[1] + dim[0] * dim[2] + dim[1] * dim[2];
+    var lado = Math.max(Math.sqrt(area / n * k / 3), 1), nc, grelha;
+    function cel(i, d) { return Math.floor((xyz[3 * i + d] - min[d]) / lado); }
+    for (;;) {
+      nc = dim.map(function (m) { return Math.floor(m / lado) + 1; });
+      grelha = new Map();
+      for (i = 0; i < n; i++) {
+        var ch = (cel(i, 0) * nc[1] + cel(i, 1)) * nc[2] + cel(i, 2);
+        var g = grelha.get(ch);
+        if (g) g.push(i); else grelha.set(ch, [i]);
+      }
+      if (n / grelha.size <= 6 || lado < 0.5) break;
+      lado *= 0.7;
+    }
+    var nrm = new Float64Array(3 * n), rug = new Float64Array(n);
+    for (i = 0; i < n; i++) {
+      var c = [cel(i, 0), cel(i, 1), cel(i, 2)], viz = [], anel = 1;
+      for (; anel <= 6; anel++) {
+        viz = [];
+        for (var a = Math.max(0, c[0] - anel); a <= Math.min(nc[0] - 1, c[0] + anel); a++)
+          for (var b = Math.max(0, c[1] - anel); b <= Math.min(nc[1] - 1, c[1] + anel); b++)
+            for (var e = Math.max(0, c[2] - anel); e <= Math.min(nc[2] - 1, c[2] + anel); e++) {
+              var lst = grelha.get((a * nc[1] + b) * nc[2] + e);
+              if (!lst) continue;
+              for (var j = 0; j < lst.length; j++) {
+                var p = lst[j];
+                var dx = xyz[3 * p] - xyz[3 * i], dy = xyz[3 * p + 1] - xyz[3 * i + 1], dz = xyz[3 * p + 2] - xyz[3 * i + 2];
+                viz.push([dx * dx + dy * dy + dz * dz, dx, dy, dz]);
+              }
+            }
+        if (viz.length >= k) break;
+      }
+      if (viz.length < 4) { rug[i] = 1; continue; }
+      viz.sort(function (p, q) { return p[0] - q[0]; });
+      if (viz.length > k) viz.length = k;
+      var m = [0, 0, 0], C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], r, s;
+      viz.forEach(function (q) { m[0] += q[1]; m[1] += q[2]; m[2] += q[3]; });
+      m = m.map(function (v) { return v / viz.length; });
+      viz.forEach(function (q) {
+        var w = [q[1] - m[0], q[2] - m[1], q[3] - m[2]];
+        for (r = 0; r < 3; r++) for (s = 0; s < 3; s++) C[r][s] += w[r] * w[s];
+      });
+      var pr = proprios(C), soma = pr[0].valor + pr[1].valor + pr[2].valor;
+      nrm[3 * i] = pr[0].vetor[0]; nrm[3 * i + 1] = pr[0].vetor[1]; nrm[3 * i + 2] = pr[0].vetor[2];
+      rug[i] = soma > 0 ? pr[0].valor / soma : 1;
+    }
+    return { nrm: nrm, rug: rug };
+  }
+
+  // --- eixo da peça --------------------------------------------------------------
+  function eixoPelasNormais(N, n) {
+    var lim = quantil(N.rug, 0.6), idx = [], i;
+    for (i = 0; i < n; i++) if (N.rug[i] <= lim) idx.push(i);
+    var peso = new Float64Array(n).fill(1), pr = null;
+    for (var volta = 0; volta < 25; volta++) {
+      var M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      idx.forEach(function (i) {
+        for (var r = 0; r < 3; r++) for (var s = 0; s < 3; s++) {
+          M[r][s] += peso[i] * N.nrm[3 * i + r] * N.nrm[3 * i + s];
+        }
+      });
+      pr = proprios(M);
+      var a = pr[0].vetor;
+      idx.forEach(function (i) {
+        var q = (N.nrm[3 * i] * a[0] + N.nrm[3 * i + 1] * a[1] + N.nrm[3 * i + 2] * a[2]) / 0.05;
+        peso[i] = 1 / Math.pow(1 + q * q, 2);
+      });
+    }
+    // com uma só direção de faces, o eixo fica por determinar
+    return { eixo: pr[0].vetor, firmeza: pr[1].valor / (pr[2].valor || 1) };
+  }
+
+  // --- secção -----------------------------------------------------------------
+  function nitidez(q) {
+    var min = Infinity, max = -Infinity, i;
+    for (i = 0; i < q.length; i++) { if (q[i] < min) min = q[i]; if (q[i] > max) max = q[i]; }
+    var h = new Float64Array(Math.ceil(max - min) + 2), s = 0;
+    for (i = 0; i < q.length; i++) h[Math.floor(q[i] - min)]++;
+    for (i = 0; i < h.length; i++) s += h[i] * h[i];
+    return s;
+  }
+
+  function rodar(p, q, t) {
+    var c = Math.cos(t), s = Math.sin(t), n = p.length;
+    var a = new Float64Array(n), b = new Float64Array(n);
+    for (var i = 0; i < n; i++) { a[i] = p[i] * c + q[i] * s; b[i] = -p[i] * s + q[i] * c; }
+    return [a, b];
+  }
+
+  function melhorRotacao(p, q) {
+    function valor(g) {
+      var r = rodar(p, q, g * Math.PI / 180);
+      return nitidez(r[0]) + nitidez(r[1]);
+    }
+    function procura(de, ate, passo) {
+      var melhor = de, top = -1;
+      for (var g = de; g <= ate + 1e-9; g += passo) {
+        var v = valor(g);
+        if (v > top) { top = v; melhor = g; }
+      }
+      return melhor;
+    }
+    var g = procura(-45, 44.5, 0.5);
+    return procura(g - 0.5, g + 0.5, 0.05);
+  }
+
+  // Nuvem no referencial (u, v, s) dado, centrada na mediana.
+  function projetar(nuvem, base) {
+    var n = nuvem.n, X = nuvem.xyz, sai = [base.u, base.v, base.a].map(function (d) {
+      var q = new Float64Array(n);
+      for (var i = 0; i < n; i++) q[i] = X[3 * i] * d[0] + X[3 * i + 1] * d[1] + X[3 * i + 2] * d[2];
+      var m = (quantil(q, 0.01) + quantil(q, 0.99)) / 2;
+      for (i = 0; i < n; i++) q[i] -= m;
+      return q;
+    });
+    return { u: sai[0], v: sai[1], s: sai[2] };
+  }
+
+  function componentes(N, n, dir) {
+    var c = new Float64Array(n);
+    for (var i = 0; i < n; i++) {
+      c[i] = Math.abs(N.nrm[3 * i] * dir[0] + N.nrm[3 * i + 1] * dir[1] + N.nrm[3 * i + 2] * dir[2]);
+    }
+    return c;
+  }
+
+  // --- picos (faces) ------------------------------------------------------------
+  // Densidade suavizada de uma lista de posições, em passos de 0,25 mm.
+  var PASSO = 0.25;
+  function densidade(q, sigma) {
+    if (!q.length) return { min: 0, d: new Float64Array(1) };
+    var min = Infinity, max = -Infinity, i, j;
+    for (i = 0; i < q.length; i++) { if (q[i] < min) min = q[i]; if (q[i] > max) max = q[i]; }
+    min -= 5; max += 5;
+    var nb = Math.ceil((max - min) / PASSO) + 1, h = new Float64Array(nb), d = new Float64Array(nb);
+    for (i = 0; i < q.length; i++) h[Math.round((q[i] - min) / PASSO)]++;
+    var m = Math.ceil(3 * sigma / PASSO), w = [], sw = 0;
+    for (j = -m; j <= m; j++) { w.push(Math.exp(-0.5 * Math.pow(j * PASSO / sigma, 2))); sw += w[j + m]; }
+    for (i = 0; i < nb; i++) {
+      if (!h[i]) continue;
+      for (j = -m; j <= m; j++) if (i + j >= 0 && i + j < nb) d[i + j] += h[i] * w[j + m] / sw;
+    }
+    return { min: min, d: d };
+  }
+
+  // Posição da face junto a «pos»: mediana dos pontos a menos de 2 mm, repetida até parar.
+  function encostar(q, pos, meia) {
+    meia = meia || 2;
+    var sel = [];
+    for (var volta = 0; volta < 12; volta++) {
+      sel = [];
+      for (var i = 0; i < q.length; i++) if (Math.abs(q[i] - pos) <= meia) sel.push(q[i]);
+      if (sel.length < 5) return null;
+      var novo = mediana(sel);
+      if (Math.abs(novo - pos) < 0.01) { pos = novo; break; }
+      pos = novo;
+    }
+    var m = sel.reduce(function (a, b) { return a + b; }, 0) / sel.length;
+    var dp = Math.sqrt(sel.reduce(function (a, b) { return a + (b - m) * (b - m); }, 0) / sel.length);
+    return { pos: pos, n: sel.length, ruido: dp };
+  }
+
+  function picos(q, minimoRel) {
+    var D = densidade(q, 0.8), d = D.d, max = 0, i, out = [];
+    for (i = 0; i < d.length; i++) if (d[i] > max) max = d[i];
+    for (i = 1; i < d.length - 1; i++) {
+      if (d[i] >= d[i - 1] && d[i] > d[i + 1] && d[i] >= minimoRel * max) {
+        var e = encostar(q, D.min + i * PASSO);
+        if (e && e.n >= 10) { e.altura = d[i]; out.push(e); }
+      }
+    }
+    // funde os picos a menos de 2,5 mm (fica o mais alto)
+    out.sort(function (a, b) { return b.altura - a.altura; });
+    var fica = [];
+    out.forEach(function (p) {
+      if (fica.every(function (f) { return Math.abs(f.pos - p.pos) >= 2.5; })) fica.push(p);
+    });
+    return fica.sort(function (a, b) { return a.pos - b.pos; });
+  }
+
+  // --- preparação: referencial da secção ------------------------------------------
+  function baseDe(a, u) {            // eixo a, direção u (perpendicular aos banzos)
+    var e = escalar(a, u);
+    u = unitario([u[0] - e * a[0], u[1] - e * a[1], u[2] - e * a[2]]);
+    if (u[2] < -0.05 || (Math.abs(u[2]) <= 0.05 && u[0] + 0.01 * u[1] < 0)) u = u.map(function (x) { return -x; });
+    return { a: a, u: u, v: externo(a, u) };
+  }
+  function rodarBase(base, graus) {
+    var g = graus * Math.PI / 180, c = Math.cos(g), s = Math.sin(g);
+    return { a: base.a,
+             u: base.u.map(function (x, i) { return x * c + base.v[i] * s; }),
+             v: base.u.map(function (x, i) { return -x * s + base.v[i] * c; }) };
+  }
+  function filtrar(q, cond) {
+    var out = [];
+    for (var i = 0; i < q.length; i++) if (cond(i)) out.push(q[i]);
+    return out;
+  }
+
+  // As duas faces mais povoadas a mais de 40 mm uma da outra.
+  function parAfastado(q) {
+    var pk = picos(q, 0.02).sort(function (a, b) { return b.n - a.n; });
+    if (!pk.length) return null;
+    for (var i = 1; i < pk.length; i++) {
+      if (Math.abs(pk[i].pos - pk[0].pos) >= 40) return [pk[0], pk[i]];
+    }
+    return null;
+  }
+
+  // Reta q = a + b·x + c·y por mínimos quadrados (x, y centrados); devolve declives.
+  function declives(q, x, y, idx) {
+    var n = idx.length, mq = 0, mx = 0, my = 0;
+    idx.forEach(function (i) { mq += q[i]; mx += x[i]; my += y[i]; });
+    mq /= n; mx /= n; my /= n;
+    var xx = 0, yy = 0, xy = 0, qx = 0, qy = 0;
+    idx.forEach(function (i) {
+      var a = x[i] - mx, b = y[i] - my, d = q[i] - mq;
+      xx += a * a; yy += b * b; xy += a * b; qx += a * d; qy += b * d;
+    });
+    var det = xx * yy - xy * xy;
+    if (det <= 1e-6 * xx * yy) return null;
+    return { x: (qx * yy - qy * xy) / det, y: (qy * xx - qx * xy) / det, xx: xx, yy: yy };
+  }
+
+  function preparar(nuvem) {
+    if (nuvem.n < 200) throw new Error("a amostra tem poucos pontos (" + nuvem.n + "): são precisos pelo menos 200");
+    var N = normais(nuvem.xyz, nuvem.n, 16);
+    var e = eixoPelasNormais(N, nuvem.n), a = e.eixo;
+    if (a[2] < 0) a = a.map(function (x) { return -x; });
+    var base = baseDe(a, externo(a, Math.abs(a[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0]));
+    var P = projetar(nuvem, base);
+    base = rodarBase(base, melhorRotacao(P.u, P.v));
+
+    // h é a direção com duas faces povoadas e afastadas (os banzos)
+    function forca(b) {
+      var Q = projetar(nuvem, b), c = componentes(N, nuvem.n, b.u);
+      var par = parAfastado(filtrar(Q.u, function (i) { return c[i] > 0.8; }));
+      return par ? par[1].n : 0;
+    }
+    var b1 = baseDe(a, base.u), b2 = baseDe(a, base.v);
+    base = forca(b1) >= forca(b2) ? b1 : b2;
+
+    // afinação: as faces ficam paralelas ao eixo, e a mais comprida define a rotação
+    var residual = null;
+    for (var volta = 0; volta < 4; volta++) {
+      P = projetar(nuvem, base);
+      var R = retas(nuvem, N, base, P);
+      if (!R) break;
+      residual = Math.max(Math.abs(R.tu), Math.abs(R.tv)) * 180 / Math.PI;
+      var an = unitario(base.a.map(function (x, i) { return x + R.tu * base.u[i] + R.tv * base.v[i]; }));
+      var un = base.u.map(function (x, i) { return x - R.rot * base.v[i]; });
+      if (volta < 3) base = baseDe(an, un);
+    }
+    return { nuvem: nuvem, N: N, base: base, firmeza: e.firmeza, residual: residual };
+  }
+
+  function retas(nuvem, N, base, P) {
+    var cu = componentes(N, nuvem.n, base.u), cv = componentes(N, nuvem.n, base.v);
+    var tu = 0, pu = 0, tv = 0, pv = 0, rot = 0, braco = 0;
+    function junta(q, t, c, face, eBanzo) {
+      var idx = [];
+      for (var i = 0; i < nuvem.n; i++) if (c[i] > 0.8 && Math.abs(q[i] - face.pos) <= 3) idx.push(i);
+      if (idx.length < 40) return;
+      var d = declives(q, P.s, t, idx);
+      if (!d) return;
+      if (eBanzo) { tu += d.x * d.xx; pu += d.xx; } else { tv += d.x * d.xx; pv += d.xx; }
+      if (d.yy > braco) { braco = d.yy; rot = eBanzo ? d.y : -d.y; }
+    }
+    var par = parAfastado(filtrar(P.u, function (i) { return cu[i] > 0.8; }));
+    function maior(q, c) {
+      return picos(filtrar(q, function (i) { return c[i] > 0.8; }), 0.1)
+        .sort(function (a, b) { return b.n - a.n; })[0];
+    }
+    if (!par) {                    // cantoneira: a maior face de cada direção
+      var fu = maior(P.u, cu), fv = maior(P.v, cv);
+      if (!fu && !fv) return null;
+      if (fu) junta(P.u, P.v, cu, fu, true);
+      if (fv) junta(P.v, P.u, cv, fv, false);
+      return { tu: pu ? tu / pu : 0, tv: pv ? tv / pv : 0, rot: rot };
+    }
+    par.forEach(function (f) { junta(P.u, P.v, cu, f, true); });
+    var ma = (par[0].pos + par[1].pos) / 2, vao = Math.abs(par[0].pos - par[1].pos);
+    var w = picos(filtrar(P.v, function (i) { return cv[i] > 0.8 && Math.abs(P.u[i] - ma) < 0.35 * vao; }), 0.3)
+      .sort(function (a, b) { return b.n - a.n; })[0];
+    if (w && w.n >= 100) junta(P.v, P.u, cv, w, false);
+    return { tu: pu ? tu / pu : 0, tv: pv ? tv / pv : 0, rot: rot };
+  }
+
+  // Secção com um acerto manual: { trocar: rodar 90°, graus: rotação fina }
+  // Numa cantoneira não há banzos: u é a direção mais próxima da vertical.
+  function seccao(prep, acerto, familia) {
+    acerto = acerto || {};
+    var base = prep.base;
+    if (familia === "L" && Math.abs(base.v[2]) > Math.abs(base.u[2])) base = baseDe(base.a, base.v);
+    if (acerto.trocar) base = baseDe(base.a, base.v);
+    if (acerto.graus) base = rodarBase(base, acerto.graus);
+    var P = projetar(prep.nuvem, base);
+    return { u: P.u, v: P.v, s: P.s, n: prep.nuvem.n, base: base,
+             cu: componentes(prep.N, prep.nuvem.n, base.u),
+             cv: componentes(prep.N, prep.nuvem.n, base.v),
+             inclinacao: Math.asin(Math.min(1, Math.abs(base.a[2]))) * 180 / Math.PI,
+             residual: prep.residual, firmeza: prep.firmeza };
+  }
+
+  // Fica só com os pontos dentro de um retângulo da secção (para tirar peças vizinhas).
+  function recortar(prep, S, u0, u1, v0, v1) {
+    var X = prep.nuvem.xyz, fica = [], i;
+    for (i = 0; i < S.n; i++) if (S.u[i] >= u0 && S.u[i] <= u1 && S.v[i] >= v0 && S.v[i] <= v1) fica.push(i);
+    var xyz = new Float64Array(3 * fica.length);
+    fica.forEach(function (j, k) { xyz[3 * k] = X[3 * j]; xyz[3 * k + 1] = X[3 * j + 1]; xyz[3 * k + 2] = X[3 * j + 2]; });
+    return preparar({ xyz: xyz, n: fica.length, total: fica.length, origem: prep.nuvem.origem });
+  }
+
+  // --- linhas ------------------------------------------------------------------
+  // I, H e U — cf, cd: banzo de cima, face de fora e de dentro; bf, bd: banzo de baixo;
+  //            e, d: bordos da largura; a1, a2: as duas faces da alma.
+  // L        — hf, hd: aba horizontal, face de fora e de dentro; ph: ponta dessa aba;
+  //            vf, vd, pv: o mesmo na aba vertical (horizontal e vertical no desenho).
+  var LINHAS_L = ["hf", "hd", "ph", "vf", "vd", "pv"];
+  var LINHAS = ["cf", "cd", "bd", "bf", "e", "d", "a1", "a2"];
+
+  // Face vizinha de «face», do outro lado da espessura: tem de se destacar do fundo.
+  function conta(q, pos, meia) {
+    var c = 0;
+    for (var i = 0; i < q.length; i++) if (Math.abs(q[i] - pos) <= meia) c++;
+    return c;
+  }
+  function companheira(q, face, perto, longe, minimo) {
+    var melhor = null;
+    [-1, 1].forEach(function (lado) {
+      var viz = filtrar(q, function (i) {
+        var x = (q[i] - face.pos) * lado;
+        return x >= perto - 1 && x <= longe + 1;
+      });
+      if (viz.length < minimo) return;
+      var fundo = viz.length * 4 / (longe - perto + 2);     // pontos esperados em ± 2 mm
+      picos(viz, 0.3).forEach(function (p) {
+        var x = (p.pos - face.pos) * lado;
+        if (x < perto || x > longe || p.n < minimo || p.n < 3 * fundo) return;
+        // tem de haver um vale entre as duas: senão é só a cauda do ruído da primeira
+        var vale = conta(q, (face.pos + p.pos) / 2, 0.75);
+        if (vale > 0.5 * conta(q, p.pos, 0.75)) return;
+        if (!melhor || p.n > melhor.n) melhor = p;
+      });
+    });
+    return melhor;
+  }
+
+  // Bordos de uma face: onde a densidade de pontos cai para metade da normal.
+  // Os quantis não servem: os pontos soltos para lá do bordo alargam a leitura.
+  function bordos(v) {
+    var D = densidade(v, 1.5), cheios = [], i;
+    for (i = 0; i < D.d.length; i++) if (D.d[i] > 0) cheios.push(D.d[i]);
+    var lim = quantil(cheios, 0.6) / 2, de = 0, ate = D.d.length - 1;
+    // de cada lado, o primeiro sítio com densidade que se mantém durante 3 mm
+    function firme(i, passo) {
+      for (var j = 0; j < 3 / PASSO; j++) if (!(D.d[i + passo * j] >= lim)) return false;
+      return true;
+    }
+    while (de < ate && !firme(de, 1)) de++;
+    while (ate > de && !firme(ate, -1)) ate--;
+    if (ate <= de) return { de: quantil(v, 0.02), ate: quantil(v, 0.98) };
+    return { de: D.min + de * PASSO, ate: D.min + ate * PASSO };
+  }
+
+  function propor(S, familia) {
+    if (familia === "L") return proporL(S) || vaziaL(S);
+    var r = proporBanzos(S);
+    if (!familia && r.fraco) {        // sem dois banzos claros: será uma cantoneira?
+      var l = proporL(S);
+      if (l) return l;
+    }
+    return r;
+  }
+
+  function proporBanzos(S) {
+    var L = {}, avisos = [], n = S.n, i;
+    LINHAS.forEach(function (k) { L[k] = { pos: 0, ativa: false }; });
+    function poe(k, f) { L[k] = { pos: f.pos, ativa: true, n: f.n, ruido: f.ruido }; }
+
+    var par = parAfastado(filtrar(S.u, function (i) { return S.cu[i] > 0.8; }));
+    if (!par) {
+      var a = quantil(S.u, 0.02), b = quantil(S.u, 0.98);
+      L.cf = { pos: b, ativa: true }; L.bf = { pos: a, ativa: true };
+      L.e = { pos: quantil(S.v, 0.02), ativa: true }; L.d = { pos: quantil(S.v, 0.98), ativa: true };
+      avisos.push("Não encontrei dois banzos: rode a secção 90° ou ponha as linhas à mão.");
+      return { linhas: L, familia: "IH", ladoAlma: 0, avisos: avisos, fraco: true };
+    }
+    par.sort(function (p, q) { return q.pos - p.pos; });
+    var meio = (par[0].pos + par[1].pos) / 2, vao = par[0].pos - par[1].pos;
+
+    // largura: a maior das bandas vistas nas faces dos banzos
+    var larg = null;
+    function banda(f) {
+      var v = filtrar(S.v, function (i) { return Math.abs(S.u[i] - f.pos) <= 2 && S.cu[i] > 0.7; });
+      if (v.length < 30) return null;
+      var B = bordos(v);
+      return { de: B.de, ate: B.ate, v: v };
+    }
+    par.forEach(function (f) {
+      f.banda = banda(f);
+      if (f.banda && (!larg || f.banda.ate - f.banda.de > larg.ate - larg.de)) larg = f.banda;
+    });
+    // o topo da aba de uma cantoneira parece um banzo, mas só tem a largura da espessura
+    function tam(f) { return f.banda ? f.banda.ate - f.banda.de : 0; }
+    var estreito = Math.min(tam(par[0]), tam(par[1])) < 0.4 * Math.max(tam(par[0]), tam(par[1]));
+    if (!larg) larg = { de: quantil(S.v, 0.02), ate: quantil(S.v, 0.98) };
+    var centro = (larg.de + larg.ate) / 2, b0 = larg.ate - larg.de;
+
+    // alma
+    function naAlma(i) {
+      return Math.abs(S.u[i] - meio) < 0.3 * vao && S.v[i] > larg.de - 35 && S.v[i] < larg.ate + 35;
+    }
+    var w = picos(filtrar(S.v, function (i) { return naAlma(i) && S.cv[i] > 0.8; }), 0.3)
+      .sort(function (p, q) { return q.n - p.n; })[0], w2 = null;
+    if (w && w.n < 40) w = null;
+    var emU = !!w && Math.abs(w.pos - centro) > 0.22 * b0;
+    if (w) w2 = companheira(filtrar(S.v, naAlma), w, 3.5, 25, emU ? 8 : 25);
+    var lado = emU ? (w.pos > centro ? 1 : -1) : 0;
+    if (w) {
+      var alm = w2 ? [w, w2] : [w];
+      alm.sort(function (p, q) { return p.pos - q.pos; });
+      poe("a1", alm[0]);
+      if (w2) poe("a2", alm[1]);
+      else L.a1.ativa = false;
+    }
+
+    // banzos: faces de fora e de dentro
+    var sos = [];
+    par.forEach(function (f, k) {
+      var nome = k === 0 ? "c" : "b", fora = k === 0 ? 1 : -1;
+      var B = f.banda || larg;
+      var c = companheira(filtrar(S.u, function (i) {
+        return S.v[i] >= B.de && S.v[i] <= B.ate && (!w || Math.abs(S.v[i] - w.pos) > 0.18 * b0) &&
+               (S.u[i] - meio) * fora > 0.25 * vao;
+      }), f, 3.5, 35, 20);
+      if (c) {
+        var cFora = (c.pos - f.pos) * fora > 0;
+        poe(nome + "f", cFora ? c : f);
+        poe(nome + "d", cFora ? f : c);
+        return;
+      }
+      // uma só face: a de dentro é interrompida pela alma, a de fora é contínua
+      f.meio = 1;
+      if (!emU && f.banda) {
+        var vc = w ? w.pos : centro, meia = 0.06 * b0;
+        f.meio = conta(f.banda.v, vc, meia) / (f.banda.v.length * 2 * meia / b0);
+      } else if (emU) {
+        avisos.push("Banzo de " + (k === 0 ? "cima" : "baixo") + ": só vejo uma face; confirme se é a de fora ou a de dentro.");
+      }
+      f.nome = nome;
+      sos.push(f);
+    });
+    // o scanner raramente vê duas faces de dentro e nenhuma de fora: na dúvida, a mais contínua é a de fora
+    if (sos.length === 2 && sos[0].meio < 0.3 && sos[1].meio < 0.3) {
+      (sos[0].meio >= sos[1].meio ? sos[0] : sos[1]).meio = 1;
+      avisos.push("As faces dos dois banzos aparecem interrompidas a meio: confirme qual é a de fora.");
+    }
+    sos.forEach(function (f) { poe(f.nome + (f.meio < 0.3 ? "d" : "f"), f); });
+
+    L.e = { pos: larg.de, ativa: true };
+    L.d = { pos: larg.ate, ativa: true };
+    if (emU) {                               // num U, um dos bordos é a face de fora da alma
+      var bordo = lado > 0 ? L.d : L.e;
+      if (w2) bordo.pos = lado > 0 ? Math.max(w.pos, w2.pos) : Math.min(w.pos, w2.pos);
+      else {
+        bordo.pos = w.pos; bordo.ativa = false;
+        avisos.push("Só vejo uma face da alma: se vir a de fora, ative o bordo " + (lado > 0 ? "direito" : "esquerdo") +
+                    " e ponha-o lá para medir b.");
+      }
+    }
+    // linhas inativas ficam perto de onde fariam sentido
+    [["cf", "cd", 9], ["bf", "bd", -9]].forEach(function (t) {
+      if (!L[t[1]].ativa) L[t[1]].pos = L[t[0]].pos - t[2];
+      if (!L[t[0]].ativa) L[t[0]].pos = L[t[1]].pos + t[2];
+    });
+    if (!w) { L.a1.pos = centro - 4; L.a2.pos = centro + 4; }
+    else if (!w2) L.a2.pos = L.a1.pos + 7;
+    return { linhas: L, familia: emU ? "U" : "IH", ladoAlma: lado, avisos: avisos,
+             fraco: estreito };
+  }
+
+  // --- cantoneiras -----------------------------------------------------------------
+  // Troços contínuos de uma face, ao longo da outra direção.
+  function bandas(v) {
+    if (v.length < 20) return [];
+    // com poucos pontos, as linhas de varrimento deixam falhas: suaviza-se mais
+    var ralo = v.length < 200, D = densidade(v, ralo ? 3 : 1.5), cheios = [], i, out = [], de = -1;
+    for (i = 0; i < D.d.length; i++) if (D.d[i] > 0) cheios.push(D.d[i]);
+    var lim = quantil(cheios, 0.75) / 3;
+    for (i = 0; i <= D.d.length; i++) {
+      var ha = i < D.d.length && D.d[i] >= lim;
+      if (ha && de < 0) de = i;
+      if (!ha && de >= 0) { out.push({ de: D.min + de * PASSO, ate: D.min + (i - 1) * PASSO }); de = -1; }
+    }
+    var junto = [];
+    out.forEach(function (b) {
+      var u = junto[junto.length - 1];
+      if (u && b.de - u.ate < (ralo ? 9 : 5)) u.ate = b.ate; else junto.push(b);
+    });
+    return junto.filter(function (b) {
+      b.n = conta(v, (b.de + b.ate) / 2, (b.ate - b.de) / 2);
+      return b.ate - b.de >= 8 && b.n >= (ralo ? 12 : 20);
+    });
+  }
+
+  function facesDe(q, outro, c) {
+    var out = [];
+    picos(filtrar(q, function (i) { return c[i] > 0.8; }), 0.03)
+      .sort(function (a, b) { return b.n - a.n; }).slice(0, 8).forEach(function (f) {
+        bandas(filtrar(outro, function (i) { return c[i] > 0.7 && Math.abs(q[i] - f.pos) <= 1.5; }))
+          .forEach(function (b) { out.push({ pos: f.pos, n: f.n, ruido: f.ruido, b: b }); });
+      });
+    return out;
+  }
+
+  // Duas faces perpendiculares que se encontram num canto: H em u = cte, V em v = cte.
+  // «folga»: quanto falta à face para chegar ao plano da outra (negativa: passa para lá).
+  function proporL(S) {
+    var H = facesDe(S.u, S.v, S.cu), V = facesDe(S.v, S.u, S.cv), melhor = null;
+    H.forEach(function (h) {
+      V.forEach(function (v) {
+        var sH = Math.abs(v.pos - h.b.de) < Math.abs(v.pos - h.b.ate) ? 1 : -1;
+        var sV = Math.abs(h.pos - v.b.de) < Math.abs(h.pos - v.b.ate) ? 1 : -1;
+        var gH = sH > 0 ? h.b.de - v.pos : v.pos - h.b.ate, gV = sV > 0 ? v.b.de - h.pos : h.pos - v.b.ate;
+        var cH = h.b.ate - h.b.de, cV = v.b.ate - v.b.de;
+        // uma aba pode tapar o início da outra, mas não passa do canto mais do que a espessura
+        if (gH < -22 || gV < -22 || gH > Math.min(50, 3 * cH) || gV > Math.min(50, 3 * cV)) return;
+        if (cH + gH > 230 || cV + gV > 230) return;
+        var valor = h.b.n * v.b.n / (1 + (gH * gH + gV * gV) / 200);
+        if (!melhor || valor > melhor.valor) melhor = { valor: valor, h: h, v: v, sH: sH, sV: sV, gH: gH, gV: gV };
+      });
+    });
+    if (!melhor) return null;
+
+    var L = {}, avisos = [], h = melhor.h, v = melhor.v, sH = melhor.sH, sV = melhor.sV;
+    LINHAS_L.forEach(function (k) { L[k] = { pos: 0, ativa: false }; });
+    function poe(k, f) { L[k] = { pos: f.pos, ativa: true, n: f.n, ruido: f.ruido }; }
+    // a outra face da mesma aba, longe do canto e da ponta
+    function outra(q, o, f) {
+      var m = 0.2 * (f.b.ate - f.b.de);
+      var c = companheira(filtrar(q, function (i) { return o[i] > f.b.de + m && o[i] < f.b.ate - m; }), f, 3, 22, 12);
+      // a espessura das cantoneiras anda entre 1/20 e 1/5 da aba
+      return c && Math.abs(c.pos - f.pos) <= Math.max(5, 0.2 * (f.b.ate - f.b.de) + 2) ? c : null;
+    }
+    var h2 = outra(S.u, S.v, h), v2 = outra(S.v, S.u, v);
+    // com uma só face: a de fora chega ao canto; a de dentro para na concordância;
+    // se uma passa para lá do plano da outra, essa outra é a de dentro
+    var hDentro = melhor.gV < -2 || (melhor.gH > 3 && melhor.gV > 3);
+    var vDentro = melhor.gH < -2 || (melhor.gH > 3 && melhor.gV > 3);
+    if (h2) hDentro = (h.pos - h2.pos) * sV > 0;
+    if (v2) vDentro = (v.pos - v2.pos) * sH > 0;
+    // com as duas faces numa aba, a face única da outra é de fora se passar por cima da
+    // espessura até ao canto; se parar antes (na concordância), é a de dentro
+    if (v2 && !h2) hDentro = ((sH > 0 ? h.b.de : h.b.ate) - (v.pos + v2.pos) / 2) * sH > 0;
+    if (h2 && !v2) vDentro = ((sV > 0 ? v.b.de : v.b.ate) - (h.pos + h2.pos) / 2) * sV > 0;
+    poe(hDentro ? "hd" : "hf", h); if (h2) poe(hDentro ? "hf" : "hd", h2);
+    poe(vDentro ? "vd" : "vf", v); if (v2) poe(vDentro ? "vf" : "vd", v2);
+    if (!h2) L[hDentro ? "hf" : "hd"].pos = h.pos + (hDentro ? -5 : 5) * sV;
+    if (!v2) L[vDentro ? "vf" : "vd"].pos = v.pos + (vDentro ? -5 : 5) * sH;
+    L.ph = { pos: sH > 0 ? h.b.ate : h.b.de, ativa: true };
+    L.pv = { pos: sV > 0 ? v.b.ate : v.b.de, ativa: true };
+    if (hDentro && !h2) avisos.push("Da aba horizontal só vejo a face de dentro: a aba vertical mede-se a partir dela e lê-se curta da espessura.");
+    if (vDentro && !v2) avisos.push("Da aba vertical só vejo a face de dentro: a aba horizontal mede-se a partir dela e lê-se curta da espessura.");
+    if (!h2 && !v2) avisos.push("Só vejo uma face de cada aba: a espessura fica por medir.");
+    return { linhas: L, familia: "L", ladoAlma: 0, sH: sH, sV: sV, avisos: avisos,
+             pontos: h.b.n + v.b.n };
+  }
+
+  function vaziaL(S) {
+    var a = quantil(S.u, 0.02), b = quantil(S.u, 0.98), c = quantil(S.v, 0.02), d = quantil(S.v, 0.98);
+    return { linhas: { hf: { pos: a, ativa: true }, hd: { pos: a + 5, ativa: false }, ph: { pos: d, ativa: false },
+                       vf: { pos: c, ativa: true }, vd: { pos: c + 5, ativa: false }, pv: { pos: b, ativa: false } },
+             familia: "L", ladoAlma: 0, sH: 1, sV: 1,
+             avisos: ["Não encontrei duas abas que se encontrem num canto: recorte os pontos das peças vizinhas ou ponha as linhas à mão."] };
+  }
+
+  // Para que lado do canto vão as abas, segundo as linhas atuais.
+  function ladosL(L) {
+    function face(f, d) { return L[f].ativa || !L[d].ativa ? L[f].pos : L[d].pos; }
+    return { sH: L.ph.pos >= face("vf", "vd") ? 1 : -1, sV: L.pv.pos >= face("hf", "hd") ? 1 : -1,
+             h: face("hf", "hd"), v: face("vf", "vd") };
+  }
+
+  // --- medições a partir das linhas ---------------------------------------------
+  // Devolve só medições independentes (com h e tf, h − tf não acrescenta nada).
+  function medir(L, familia) {
+    var out = [];
+    if (familia === "L") return medirL(L);
+    function dist(a, b) { return L[a].ativa && L[b].ativa ? L[a].pos - L[b].pos : null; }
+    function media(x, y) { return x === null ? y : y === null ? x : (x + y) / 2; }
+    var h = dist("cf", "bf"), m = media(dist("cf", "bd"), dist("cd", "bf")), i = dist("cd", "bd");
+    if (h !== null) out.push({ chave: "h", valor: h });
+    else if (m !== null) out.push({ chave: "hmtf", valor: m });
+    else if (i !== null) out.push({ chave: "hm2tf", valor: i });
+    var b = dist("d", "e");
+    if (b !== null) out.push({ chave: "b", valor: Math.abs(b) });
+    var tf = media(dist("cf", "cd"), dist("bd", "bf"));
+    if (tf !== null) out.push({ chave: "tff", valor: tf });
+    var tw = dist("a2", "a1");
+    if (tw !== null) out.push({ chave: "tw", valor: Math.abs(tw) });
+    return out;
+  }
+
+  // Hipóteses a experimentar quando nenhum perfil cabe: nos banzos de que só se vê uma
+  // face, trocar a de fora pela de dentro. Devolve [{ trocas: ["cf", …], linhas }].
+  function hipoteses(L, familia) {
+    if (familia === "L") return [];
+    var sos = [["cf", "cd"], ["bf", "bd"]].filter(function (p) { return L[p[0]].ativa !== L[p[1]].ativa; })
+      .map(function (p) { return L[p[0]].ativa ? p : [p[1], p[0]]; });
+    var grupos = sos.map(function (p) { return [p]; });
+    if (sos.length === 2) grupos.push(sos);
+    return grupos.map(function (g) {
+      var M = {};
+      LINHAS.forEach(function (k) { M[k] = Object.assign({}, L[k]); });
+      g.forEach(function (p) { M[p[1]] = Object.assign({}, L[p[0]]); M[p[0]].ativa = false; });
+      return { trocas: g.map(function (p) { return p[1]; }), linhas: M };
+    });
+  }
+
+  // Cada aba mede-se da face da outra (a de fora, se se vir) até à ponta.
+  function medirL(L) {
+    var out = [], abas = [], esp = [];
+    if (L.ph.ativa && (L.vf.ativa || L.vd.ativa)) abas.push(Math.abs(L.ph.pos - (L.vf.ativa ? L.vf : L.vd).pos));
+    if (L.pv.ativa && (L.hf.ativa || L.hd.ativa)) abas.push(Math.abs(L.pv.pos - (L.hf.ativa ? L.hf : L.hd).pos));
+    abas.sort(function (a, b) { return b - a; });
+    if (abas.length) out.push({ chave: "amaior", valor: abas[0] });
+    if (abas.length > 1) out.push({ chave: "amenor", valor: abas[1] });
+    if (L.hf.ativa && L.hd.ativa) esp.push(Math.abs(L.hf.pos - L.hd.pos));
+    if (L.vf.ativa && L.vd.ativa) esp.push(Math.abs(L.vf.pos - L.vd.pos));
+    if (esp.length) out.push({ chave: "t", valor: esp.reduce(function (a, b) { return a + b; }, 0) / esp.length });
+    return out;
+  }
+
+  // --- contorno de um perfil I, H, U ou L ---------------------------------------------
+  // Pontos [v, u] com origem: u = 0 a meia altura; v = 0 no eixo da alma (I, H) ou na
+  // face de fora da alma (U, com as abas para v positivo). No L, a origem é o canto de
+  // fora, com a aba d.ah segundo v e a aba d.av segundo u.
+  function contorno(familia, d) {
+    var h = d.h / 2, r = d.r || 0, p = [], k;
+    function arco(cx, cy, de, ate) {
+      for (var j = 0; j <= 6; j++) {
+        var t = (de + (ate - de) * j / 6) * Math.PI / 180;
+        p.push([cx + r * Math.cos(t), cy + r * Math.sin(t)]);
+      }
+    }
+    if (familia === "IH") {
+      var b = d.b / 2, w = d.tw / 2, i = h - d.tf;
+      p.push([-b, h], [b, h], [b, i]);
+      arco(w + r, i - r, 90, 180);
+      arco(w + r, -i + r, 180, 270);
+      p.push([b, -i], [b, -h], [-b, -h], [-b, -i]);
+      arco(-w - r, -i + r, 270, 360);
+      arco(-w - r, i - r, 0, 90);
+      p.push([-b, i]);
+      return p;
+    }
+    if (familia === "L") {
+      p.push([0, 0], [d.ah, 0], [d.ah, d.t]);
+      arco(d.t + r, d.t + r, 270, 180);
+      p.push([d.t, d.av], [0, d.av]);
+      return p;
+    }
+    var inc = d.inc || 0;
+    function esp(x) { return d.tf + (d.b / 2 - x) * inc; }
+    p.push([0, h], [d.b, h], [d.b, h - esp(d.b)]);
+    k = h - esp(d.tw + r);
+    arco(d.tw + r, k - r, 90, 180);
+    arco(d.tw + r, -k + r, 180, 270);
+    p.push([d.b, -h + esp(d.b)], [d.b, -h], [0, -h]);
+    return p;
+  }
+
+  return {
+    preparar: preparar, seccao: seccao, propor: propor, medir: medir, contorno: contorno,
+    recortar: recortar, ladosL: ladosL, hipoteses: hipoteses,
+    LINHAS: LINHAS, LINHAS_L: LINHAS_L,
+    lerLAS: lerLAS, proprios: proprios, mediana: mediana, quantil: quantil,
+    normais: normais, eixoPelasNormais: eixoPelasNormais, melhorRotacao: melhorRotacao,
+    projetar: projetar, componentes: componentes, densidade: densidade,
+    encostar: encostar, picos: picos, escalar: escalar, externo: externo,
+    unitario: unitario, rodar: rodar, PASSO: PASSO
+  };
+})();
+
+if (typeof module !== "undefined" && module.exports) module.exports = Nuvem;

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Perfis da Nuvem — ajustar sobre a nuvem</title>
+<link rel="stylesheet" href="css/estilo.css">
+<link rel="stylesheet" href="css/ajustar.css">
+</head>
+<body>
+<main class="larga">
+<h1>Perfis da Nuvem</h1>
+<nav><a href="index.html">Introduzir medições</a><a href="ajustar.html" aria-current="page">Ajustar sobre a nuvem</a></nav>
+<p class="suave">Abra uma amostra de uma só peça, cortada no CloudCompare e guardada em LAS. A página
+alinha-a com o eixo, propõe as linhas das faces e mede. O ficheiro não sai do seu computador.</p>
+
+<details>
+<summary>Como preparar a amostra</summary>
+<div class="cartao">
+<p>Corte 10 a 50 cm de uma só peça, longe dos nós, das chapas e das madres. Perfis I, H, U e
+cantoneiras. Não é preciso rodar a nuvem: as diagonais entram como estão. Se vierem pontos de peças
+vizinhas, use «Recortar pontos» e desenhe um retângulo à volta da peça.</p>
+<p>No CloudCompare, guarde em <strong>LAS</strong> (não em LAZ). As unidades têm de ser metros.</p>
+<p><strong>Face de fora ou de dentro.</strong> É o que mais conta. A alma interrompe a face de dentro
+de um I ou H; a de fora é contínua. A página propõe, mas confirme no desenho: com a face trocada,
+lê-se h onde se mediu h − t<sub>f</sub>.</p>
+</div>
+</details>
+
+<div class="cartao" id="largada">
+  <label class="ficheiro"><input type="file" id="ficheiro" accept=".las,.laz">Abrir amostra LAS…</label>
+  <span class="suave">ou arraste o ficheiro para aqui</span>
+  <div id="info" role="status"></div>
+</div>
+
+<div id="trabalho" hidden>
+<div class="colunas">
+  <section class="cartao" id="desenho">
+    <div class="barra">
+      <span class="grupo" id="vistas">
+      </span>
+      <label><input type="checkbox" id="encostar" checked> encostar à face mais próxima</label>
+      <button type="button" id="recortar">Recortar pontos</button>
+      <button type="button" id="todos" hidden>Repor todos os pontos</button>
+    </div>
+    <canvas id="tela" tabindex="0" aria-label="Secção da amostra, com as linhas de medição. Setas: 0,1 mm; com Shift: 1 mm."></canvas>
+    <p class="suave">Arraste as linhas. Setas do teclado: 0,1 mm (com Shift, 1 mm). Roda do rato: aproximar;
+    arrastar o fundo: deslocar. À direita e em baixo, a quantidade de pontos em cada posição.</p>
+    <div class="barra">
+      <button id="rodar90">Rodar 90°</button>
+      <label>acerto da rotação <input type="text" inputmode="decimal" id="graus" value="0,0">°</label>
+      <button id="repor">Repor as linhas propostas</button>
+    </div>
+  </section>
+
+  <section class="cartao" id="painel">
+    <h2>Linhas</h2>
+    <div class="grupo" id="familia">
+      <label><input type="radio" name="fam" value="IH"> I e H</label>
+      <label><input type="radio" name="fam" value="U"> U</label>
+      <label><input type="radio" name="fam" value="L"> Cantoneira</label>
+    </div>
+    <div id="avisos"></div>
+    <div id="linhas"></div>
+    <h2>Medições</h2>
+    <div id="medicoes"></div>
+  </section>
+</div>
+
+<h2>Perfis possíveis</h2>
+<div class="cartao" id="perfis"></div>
+</div>
+
+<footer>Perfis da Nuvem — ferramenta de apoio ao PC2CAD. Os resultados são candidatos
+a confirmar no local (fita ou paquímetro); a decisão final é do projetista.</footer>
+</main>
+<script src="js/perfis.js"></script>
+<script src="js/perfis-u.js"></script>
+<script src="js/perfis-lt.js"></script>
+<script src="js/perfis-tubulares.js"></script>
+<script src="js/identificar.js"></script>
+<script src="js/nuvem.js"></script>
+<script src="js/ajustar.js"></script>
+</body>
+</html>
