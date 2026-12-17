@@ -31,28 +31,35 @@
     ph: ["Aba horizontal, ponta", "bordo"],
     vf: ["Aba vertical, face de fora", "fora"], vd: ["Aba vertical, face de dentro", "dentro"],
     pv: ["Aba vertical, ponta", "bordo"],
+    mf: ["Aba, face de fora", "fora"], md: ["Aba, face de dentro", "dentro"], pa: ["Alma, ponta", "bordo"],
     di: ["Diâmetro", "fora"], ou: ["Centro, em altura", "centro"], ov: ["Centro, para o lado", "centro"],
     tc: ["Face de cima", "fora"], xc: ["Em cima, só o bordo", "bordo"],
     tb: ["Face de baixo", "fora"], xb: ["Em baixo, só o bordo", "bordo"],
     te: ["Face da esquerda", "fora"], xe: ["À esquerda, só o bordo", "bordo"],
     td: ["Face da direita", "fora"], xd: ["À direita, só o bordo", "bordo"]
   };
+  // na cantoneira dupla, a «alma» são as duas abas encostadas
+  var NOMES_LL = { mf: "Abas salientes, face de fora", md: "Abas salientes, face de dentro", e: "Aba saliente esquerda, ponta",
+                   d: "Aba saliente direita, ponta", a1: "Abas encostadas, face esquerda", a2: "Abas encostadas, face direita",
+                   pa: "Abas encostadas, ponta" };
+  function nomeDe(k) { return familia === "LL" && NOMES_LL[k] || NOMES[k][0]; }
   var CURTOS = { fora: "fora", dentro: "dentro", bordo: "bordo", alma: "alma" };
-  var OUTRA = { cf: "cd", cd: "cf", bf: "bd", bd: "bf", hf: "hd", hd: "hf", vf: "vd", vd: "vf",
+  var OUTRA = { cf: "cd", cd: "cf", bf: "bd", bd: "bf", hf: "hd", hd: "hf", vf: "vd", vd: "vf", mf: "md", md: "mf",
                 tc: "xc", xc: "tc", tb: "xb", xb: "tb", te: "xe", xe: "te", td: "xd", xd: "td" };
   var VISTAS = {
     L: [["tudo", "Secção toda"], ["hor", "Aba horizontal"], ["ver", "Aba vertical"]],
     CHS: [["tudo", "Secção toda"]],
     RET: [["tudo", "Secção toda"], ["tcima", "Em cima"], ["tbaixo", "Em baixo"], ["tesq", "À esquerda"], ["tdir", "À direita"]],
+    T: [["tudo", "Secção toda"], ["aba", "Aba"], ["alm", "Alma"]],
     outras: [["tudo", "Secção toda"], ["cima", "Banzo de cima"], ["baixo", "Banzo de baixo"], ["alma", "Alma"]]
   };
-  function horizontal(k) { return /^(cf|cd|bf|bd|hf|hd|pv|ou|tc|xc|tb|xb)$/.test(k); }
+  function horizontal(k) { return /^(cf|cd|bf|bd|hf|hd|pv|ou|tc|xc|tb|xb|mf|md|pa)$/.test(k); }
   function eBordo(k) { return NOMES[k][1] === "bordo" || NOMES[k][1] === "centro"; }
   function linhasDe() {
-    return { L: Nuvem.LINHAS_L, CHS: Nuvem.LINHAS_C, RET: Nuvem.LINHAS_R }[familia] || Nuvem.LINHAS;
+    return { L: Nuvem.LINHAS_L, CHS: Nuvem.LINHAS_C, RET: Nuvem.LINHAS_R, T: Nuvem.LINHAS_T, LL: Nuvem.LINHAS_T }[familia] || Nuvem.LINHAS;
   }
   // I, H e U partilham as linhas; as outras famílias têm as suas
-  function grupo(f) { return f === "IH" || f === "U" ? "outras" : f; }
+  function grupo(f) { return f === "IH" || f === "U" ? "outras" : f === "LL" ? "T" : f; }
   // na identificação, os tubos são uma só família, com duas formas
   function identificar(med) {
     var tubo = familia === "CHS" || familia === "RET";
@@ -144,6 +151,11 @@
     if (familia === "RET") {
       return { cima: ladoT("c"), baixo: ladoT("b"), esq: ladoT("e"), dir: ladoT("d") };
     }
+    if (grupo(familia) === "T") {
+      var us = [L.mf.pos, L.md.pos, L.pa.pos];
+      return { cima: Math.max.apply(null, us), baixo: Math.min.apply(null, us),
+               esq: Math.min(L.e.pos, L.a1.pos), dir: Math.max(L.d.pos, L.a2.pos) };
+    }
     return { cima: Math.max(L.cf.pos, L.cd.pos), baixo: Math.min(L.bf.pos, L.bd.pos),
              esq: Math.min(L.e.pos, L.a1.pos), dir: Math.max(L.d.pos, L.a2.pos) };
   }
@@ -156,6 +168,8 @@
     if (nome === "alma") { cv = (L.a1.pos + L.a2.pos) / 2; jv = 50; ju = 0; }
     if (nome === "hor") { cu = (L.hf.pos + L.hd.pos) / 2; ju = 30; jv = 0; }
     if (nome === "ver") { cv = (L.vf.pos + L.vd.pos) / 2; jv = 45; ju = 0; }
+    if (nome === "aba") { cu = (L.mf.pos + L.md.pos) / 2; ju = 30; jv = 0; }
+    if (nome === "alm") { cv = (L.a1.pos + L.a2.pos) / 2; jv = 45; ju = 0; }
     if (nome === "tcima") { cu = ladoT("c"); ju = 30; jv = 0; }
     if (nome === "tbaixo") { cu = ladoT("b"); ju = 30; jv = 0; }
     if (nome === "tesq") { cv = ladoT("e"); jv = 45; ju = 0; }
@@ -232,7 +246,8 @@
       var l = Nuvem.ladosL(L);
       mais = { hf: -l.sV, hd: l.sV, pv: l.sV, vf: -l.sH, vd: l.sH, ph: l.sH }[k] > 0;
     }
-    var nome = familia === "L" && eBordo(k) ? "ponta" : CURTOS[NOMES[k][1]];
+    if (grupo(familia) === "T" && /^(mf|md|pa)$/.test(k)) mais = (L[k].pos - (k === "pa" ? L.mf : L.pa).pos) * (k === "md" ? -1 : 1) > 0;
+    var nome = (familia === "L" || grupo(familia) === "T") && eBordo(k) ? "ponta" : CURTOS[NOMES[k][1]];
     if (hz) g.fillText(nome, 6, mais ? q - 5 : q + 14);
     else {
       g.textAlign = mais ? "left" : "right";
@@ -330,8 +345,25 @@
     tracar(Nuvem.contorno("RET", { bv: bv, hu: hu, r: Seccao.raiosTubo(d.t)[0] }), centro("e", "d", bv), centro("b", "c", hu), true);
   }
 
+  // T: assenta pela aba e pelo eixo da alma. Cantoneira dupla: as duas, com a folga medida.
+  function desenharT() {
+    var d = perfil.dims, dupla = familia === "LL", lado = L.pa.pos >= (L.mf.ativa ? L.mf : L.md).pos ? 1 : -1;
+    var u0 = L.mf.ativa || !L.md.ativa ? L.mf.pos : L.md.pos - d.t * lado, meia, eixo;
+    var dois = L.a1.ativa && L.a2.ativa, folga = dois ? Math.max(0, L.a2.pos - L.a1.pos - 2 * d.t) : 6;
+    meia = dupla ? d.t + folga / 2 : d.tw / 2;
+    if (dois) eixo = (L.a1.pos + L.a2.pos) / 2;
+    else if (L.a1.ativa) eixo = L.a1.pos + meia;
+    else if (L.a2.ativa) eixo = L.a2.pos - meia;
+    else eixo = (L.e.pos + L.d.pos) / 2;
+    function poe(pts) { tracar(pts.map(function (p) { return [p[0], lado * p[1]]; }), eixo, u0, true); }
+    if (!dupla) { poe(Nuvem.contorno("T", d)); return; }
+    var um = Nuvem.contorno("L", { ah: d.as, av: d.aj, t: d.t, r: d.r });
+    [1, -1].forEach(function (s) { poe(um.map(function (p) { return [s * (folga / 2 + p[0]), p[1]]; })); });
+  }
+
   function desenharPerfil() {
     if (!perfil) return;
+    if (grupo(familia) === "T") { desenharT(); return; }
     if (familia === "L") { desenharL(); return; }
     if (familia === "CHS" || familia === "RET") { desenharTubo(); return; }
     var d = perfil.dims, dd = desvioDentro(), cu, cv, lado = 1;
@@ -532,10 +564,10 @@
     linhasDe().forEach(function (k) {
       var l = document.createElement("div");
       l.dataset.k = k;
-      l.innerHTML = '<input type="checkbox" class="ativa" aria-label="usar: ' + NOMES[k][0] + '">' +
-        '<span class="nome cor-' + NOMES[k][1] + '"><button type="button">' + NOMES[k][0] + "</button></span>" +
+      l.innerHTML = '<input type="checkbox" class="ativa" aria-label="usar: ' + nomeDe(k) + '">' +
+        '<span class="nome cor-' + NOMES[k][1] + '"><button type="button">' + nomeDe(k) + "</button></span>" +
         (OUTRA[k] ? '<button type="button" class="troca">passar a ' + (/^t/.test(k) ? "bordo" : /^x/.test(k) ? "face" : NOMES[k][1] === "fora" ? "dentro" : "fora") + "</button>" : "<span></span>") +
-        '<input type="text" inputmode="decimal" class="pos" aria-label="posição em mm: ' + NOMES[k][0] + '">' +
+        '<input type="text" inputmode="decimal" class="pos" aria-label="posição em mm: ' + nomeDe(k) + '">' +
         '<span class="dados"></span>';
       if (NOMES[k][1] === "centro") l.querySelector(".ativa").style.visibility = "hidden";
       l.querySelector(".ativa").addEventListener("change", function (e) {
@@ -588,7 +620,12 @@
                   amaior: "aba maior (é um mínimo)", amenor: "aba menor (é um mínimo)", t: "t, espessura",
                   dmaior: "lado maior, entre faces", dmenor: "lado menor, entre faces",
                   dmaiorm: "lado maior, até ao bordo (é um mínimo)", dmenorm: "lado menor, até ao bordo (é um mínimo)" };
-  function rotulo(ch) { return familia === "CHS" && ch === "dmaior" ? "D, diâmetro exterior" : ROTULOS[ch]; }
+  Object.assign(ROTULOS, { hponta: "h, até à ponta da alma (é um mínimo)", sal: "saliência da aba (é um mínimo)", junta: "aba encostada (é um mínimo)",
+                           esp2: "2·t + folga, as duas abas juntas" });
+  function rotulo(ch) {
+    if (familia === "LL" && ch === "sal") return "aba saliente − t (é um mínimo)";
+    if (familia === "T" && ch === "t") return "t, aba";
+    return familia === "CHS" && ch === "dmaior" ? "D, diâmetro exterior" : ROTULOS[ch]; }
 
   function atualizar() {
     desenharResultados();
@@ -685,7 +722,7 @@
       '<p class="suave">' + (porT ? Identificar.NOTA_AREA_TUBOS : Identificar.NOTA_AREA) + "</p>" +
       (c.length > 10 ? '<p class="suave">… e mais ' + (c.length - 10) + ".</p>" : "") +
       '<p class="suave">Entre parênteses, catálogo menos leitura.' + (familia === "L" ?
-      " As abas medem-se até à ponta: confirme as linhas das pontas, onde os pontos soltos enganam.</p>" : familia === "CHS" || familia === "RET" ? "</p>" : " O tracejado no desenho mostra onde a nuvem costuma ler as faces de dentro do perfil escolhido (" +
+      " As abas medem-se até à ponta: confirme as linhas das pontas, onde os pontos soltos enganam.</p>" : familia !== "IH" && familia !== "U" ? "</p>" : " O tracejado no desenho mostra onde a nuvem costuma ler as faces de dentro do perfil escolhido (" +
       fmt(desvioDentro()) + " mm afastadas da posição de catálogo).</p>");
     div.innerHTML = html;
     div.querySelectorAll("[data-hip]").forEach(function (b) {

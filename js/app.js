@@ -99,7 +99,7 @@
 
   function nomeTipo(tipo) {
     return { interior: "face de dentro", interior2: "duas faces de dentro", exterior: "faces de fora",
-             minorante: "minorante", espessura: "espessura", entre_faces: "entre faces" }[tipo] || tipo;
+             minorante: "minorante", espessura: "espessura", entre_faces: "entre faces", folga: "com folga" }[tipo] || tipo;
   }
 
   function aoMudar() {
@@ -123,7 +123,8 @@
     ["exterior", "faces de fora: ± … mm"],
     ["minorante_abaixo", "largura/aba: catálogo até … mm abaixo da leitura"],
     ["minorante_acima", "largura/aba: a nuvem pode sub-ler até … mm"],
-    ["espessura", "espessuras: ± … mm"]
+    ["espessura", "espessuras: ± … mm"],
+    ["folga", "cantoneiras duplas: folga entre as duas até … mm"]
   ];
   function construirAfinacao() {
     var div = $("#afinacao-campos");

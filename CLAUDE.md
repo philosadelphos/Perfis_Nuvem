@@ -52,8 +52,11 @@ mensagens de commit.
   https://philosadelphos.github.io/Perfis_Nuvem/. A página mantém o `noindex` e continua a
   não guardar nem enviar dados (as medições ficam no browser de quem a usa). Não acrescentar
   rastreadores nem fontes externas: funciona offline via `file://`.
-- O ajuste sobre a nuvem trata I/H, U, cantoneiras e tubos (17/12/2026); cada grupo tem as suas
-  linhas (`LINHAS`, `LINHAS_L`, `LINHAS_C`, `LINHAS_R`). A seguir: T, cantoneiras duplas.
+- O ajuste sobre a nuvem trata I/H, U, cantoneiras simples e duplas, T e tubos (17/12/2026); cada
+  grupo tem as suas linhas (`LINHAS`, `LINHAS_L`, `LINHAS_T`, `LINHAS_C`, `LINHAS_R`).
+- **T e duplas**: a ponta da alma é um bordo, logo `hponta` e `junta` são minorantes. Nas duplas a
+  folga não se conhece: 2·t + folga tem a janela `folga` (catálogo até 14 mm abaixo). Só se
+  reconhecem sozinhos com proporções plausíveis e ≥ 70 % dos pontos explicados pelas linhas.
 - **Tubos**: só os redondos se reconhecem sozinhos (≥ 80 % dos pontos no círculo: nas amostras reais
   os tubos dão 89 a 98 % e as outras peças até 73 %). Um tubo quadrado visto por duas ou três faces
   é igual a uma cantoneira ou a um U: a página avisa, não adivinha. Sem espessura medida, cada
@@ -67,5 +70,5 @@ mensagens de commit.
 - Trocar a face de fora pela de dentro é sempre **proposta** ao utilizador, nunca feita sozinha.
 - **h − 2tf tem janela própria** (`interior2`: catálogo até 10 mm abaixo da leitura, desvio esperado
   −6), por envolver duas faces de dentro (decisão do Pedro, 17/12/2026). h − tf fica nos 6 mm.
-- Famílias v1: I/H (IPE/HEA/HEB/HEM), U (UPN/UPE), L, T, tubos (CHS/SHS/RHS). Enformados a
+- Famílias: I/H (IPE/HEA/HEB/HEM), U (UPN/UPE), L, 2 L, T e meios perfis, tubos (CHS/SHS/RHS). Enformados a
   frio (ómega/C/Z) ficaram de fora de propósito: noutra iteração, se fizerem falta.

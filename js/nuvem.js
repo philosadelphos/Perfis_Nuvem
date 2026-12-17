@@ -3,7 +3,7 @@
  *
  * Lê um LAS, encontra o eixo da peça, roda a nuvem para a secção e procura as
  * faces: banzos e alma de um I, H ou U; abas de uma cantoneira; paredes de um
- * tubo quadrado ou retangular. Nos tubos redondos ajusta um cilindro.
+ * tubo quadrado ou retangular; aba e alma de um T ou de duas cantoneiras. Nos tubos redondos ajusta um cilindro.
  *
  * Eixo: todas as faces de um perfil são paralelas ao eixo, logo o eixo é a
  * direção perpendicular a todas as normais locais. A direção principal dos
@@ -416,6 +416,10 @@ var Nuvem = (function () {
       if (prep.cilindro) base = prep.cilindro;
     }
     if ((familia === "L" || familia === "RET") && Math.abs(base.v[2]) > Math.abs(base.u[2])) base = baseDe(base.a, base.v);
+    if (familia === "T" || familia === "LL") {     // a aba fica deitada no desenho
+      if (!prep.baseT) prep.baseT = orientarT(prep);
+      base = prep.baseT;
+    }
     if (acerto.trocar) base = baseDe(base.a, base.v);
     if (acerto.graus) base = rodarBase(base, acerto.graus);
     var P = projetar(prep.nuvem, base);
@@ -443,6 +447,9 @@ var Nuvem = (function () {
   // CHS      — di: diâmetro; ou, ov: centro (altura e lado).
   // RET      — tc, tb, te, td: faces de cima, de baixo, esquerda e direita; xc, xb, xe, xd: no
   //            lugar de uma face que não se vê, o bordo até onde vão as paredes vizinhas.
+  // T e LL   — mf, md: aba, face de fora e de dentro; e, d: pontas da aba; a1, a2: faces da alma
+  //            (na cantoneira dupla, as das duas abas encostadas); pa: ponta da alma.
+  var LINHAS_T = ["mf", "md", "e", "d", "a1", "a2", "pa"];
   var LINHAS_C = ["di", "ou", "ov"];
   var LINHAS_R = ["tc", "xc", "tb", "xb", "te", "xe", "td", "xd"];
   var LINHAS_L = ["hf", "hd", "ph", "vf", "vd", "pv"];
@@ -496,6 +503,7 @@ var Nuvem = (function () {
     if (familia === "L") return proporL(S) || vaziaL(S);
     if (familia === "CHS") return proporC(S) || vaziaC(S);
     if (familia === "RET") return proporR(S) || vaziaR(S);
+    if (familia === "T" || familia === "LL") return proporT(S, familia) || vaziaT(S, familia);
     if (!familia) {
       var c = proporC(S);
       if (c && c.claro) return c;
@@ -503,7 +511,10 @@ var Nuvem = (function () {
       if (q && q.claro) return q;
     }
     var r = proporBanzos(S);
-    if (!familia && r.fraco) {        // sem dois banzos claros: será uma cantoneira?
+    if (!familia && r.fraco) {        // sem dois banzos claros: será um T, ou uma cantoneira?
+      var ts = [S, trocada(S)].map(function (x) { return proporT(x); }).filter(function (x) { return x && x.claro; })
+        .sort(function (a, b) { return b.valor - a.valor; });
+      if (ts.length) return ts[0];
       var l = proporL(S);
       if (l) return l;
     }
@@ -721,6 +732,150 @@ var Nuvem = (function () {
     function face(f, d) { return L[f].ativa || !L[d].ativa ? L[f].pos : L[d].pos; }
     return { sH: L.ph.pos >= face("vf", "vd") ? 1 : -1, sV: L.pv.pos >= face("hf", "hd") ? 1 : -1,
              h: face("hf", "hd"), v: face("vf", "vd") };
+  }
+
+  // --- T e cantoneiras duplas -------------------------------------------------------------
+  function trocada(S) {              // a mesma secção rodada 90°
+    return { u: S.v, v: S.u, s: S.s, n: S.n, cu: S.cv, cv: S.cu };
+  }
+  function orientarT(prep) {
+    var S = seccao(prep, {}, ""), a = proporT(S), b = proporT(trocada(S));
+    function valor(x) { return x ? x.valor * (x.claro ? 10 : 1) : 0; }
+    return valor(b) > valor(a) ? baseDe(prep.base.a, prep.base.v) : prep.base;
+  }
+
+  // Uma aba (faces em u = cte) com uma ou duas faces de alma perto do meio, que partem dela.
+  function proporT(S, familia) {
+    var H = facesDe(S.u, S.v, S.cu), V = facesDe(S.v, S.u, S.cv), niveis = [], melhor = null;
+    H.forEach(function (f) {         // a face de dentro vem em dois troços: juntam-se
+      var x = niveis.filter(function (y) { return y.pos === f.pos; })[0];
+      if (!x) niveis.push(x = { pos: f.pos, n: f.n, ruido: f.ruido, de: f.b.de, ate: f.b.ate, nb: 0 });
+      x.de = Math.min(x.de, f.b.de); x.ate = Math.max(x.ate, f.b.ate); x.nb += f.b.n;
+    });
+    niveis.forEach(function (h) {
+      var larg = h.ate - h.de;
+      if (larg > 330) return;
+      [-1, 1].forEach(function (lado) {
+        var almas = V.filter(function (v) {
+          var g = lado > 0 ? v.b.de - h.pos : h.pos - v.b.ate;
+          return g >= -4 && g <= Math.min(30, 8 + 1.5 * (v.b.ate - v.b.de)) && v.pos > h.de - 20 && v.pos < h.ate + 20;
+        });
+        var grupos = almas.map(function (v) { return [v]; });
+        almas.forEach(function (v, i) {
+          almas.forEach(function (w, j) {
+            var d = Math.abs(v.pos - w.pos);
+            if (j > i && d >= 2.5 && d <= Math.min(40, 0.45 * larg)) grupos.push(v.pos < w.pos ? [v, w] : [w, v]);
+          });
+        });
+        grupos.forEach(function (a) {
+          var eixo = (a[0].pos + a[a.length - 1].pos) / 2, nv = 0, meia = (a[a.length - 1].pos - a[0].pos) / 2;
+          a.forEach(function (v) { nv += v.b.n; });
+          var se = eixo - meia - h.de, sd = h.ate - eixo - meia;     // saliências
+          var desvio = Math.min(Math.abs(se - sd), 30);
+          var valor = h.nb * nv / (1 + desvio * desvio / 200);
+          if (!melhor || valor > melhor.valor) melhor = { valor: valor, h: h, a: a, lado: lado, se: se, sd: sd, eixo: eixo, larg: larg };
+        });
+      });
+    });
+    if (!melhor) return null;
+
+    var L = {}, avisos = [], m = melhor, h = m.h, a = m.a, dois = a.length === 2;
+    LINHAS_T.forEach(function (k) { L[k] = { pos: 0, ativa: false }; });
+    function poe(k, f) { L[k] = { pos: f.pos, ativa: true, n: f.n, ruido: f.ruido }; }
+    var esq = m.se >= 6, dir = m.sd >= 6, claro = m.se >= 0.2 * m.larg && m.sd >= 0.2 * m.larg;
+    var alta;
+
+    // alma: uma só face mostra o lado para onde a aba se vê
+    if (dois) { poe("a1", a[0]); poe("a2", a[1]); }
+    else {
+      var k = esq && !dir ? "a1" : dir && !esq ? "a2" : m.se < m.sd ? "a1" : "a2";
+      poe(k, a[0]);
+      L[k === "a1" ? "a2" : "a1"].pos = a[0].pos + (k === "a1" ? 6 : -6);
+    }
+    var esp = dois ? a[1].pos - a[0].pos : 0;
+    L.pa = { pos: m.lado > 0 ? Math.max.apply(null, a.map(function (v) { return v.b.ate; }))
+                             : Math.min.apply(null, a.map(function (v) { return v.b.de; })), ativa: true };
+
+    // aba: a face de fora é contínua por cima da alma, a de dentro é interrompida
+    var c = companheira(filtrar(S.u, function (i) {
+      return S.v[i] > h.de + 3 && S.v[i] < h.ate - 3 && Math.abs(S.v[i] - m.eixo) > esp / 2 + 6;
+    }), h, 3, 25, 12);
+    if (c && Math.abs(c.pos - h.pos) > Math.max(6, 0.2 * m.larg)) c = null;
+    var dentro;
+    if (c) dentro = (h.pos - c.pos) * m.lado > 0;
+    else if (!esq || !dir) dentro = true;
+    else {
+      var meiaAlma = Math.max(2.5, esp / 2 - 1), aba = filtrar(S.v, function (i) { return Math.abs(S.u[i] - h.pos) <= 2 && S.cu[i] > 0.7; });
+      dentro = conta(aba, m.eixo, meiaAlma) / (2 * meiaAlma) < 0.35 * conta(aba, (h.de + h.ate) / 2, m.larg / 2) / m.larg;
+    }
+    poe(dentro ? "md" : "mf", h); if (c) poe(dentro ? "mf" : "md", c);
+    else L[dentro ? "mf" : "md"].pos = h.pos + (dentro ? -6 : 6) * m.lado;
+
+    // pontas da aba: junto ao bordo de uma aba fina as normais misturam-se, e conta-se sem elas
+    var ub = [h.pos, c ? c.pos : h.pos], naAba = filtrar(S.v, function (i) {
+      return S.u[i] > Math.min(ub[0], ub[1]) - 2 && S.u[i] < Math.max(ub[0], ub[1]) + 2;
+    });
+    var minimo = 0.35 * 2 * conta(naAba, (h.de + h.ate) / 2, m.larg / 2) / m.larg, limite = 3 + 0.1 * m.larg;
+    function ponta(x, s) {
+      var fim = x;
+      while (Math.abs(fim - x) < limite && conta(naAba, fim + s, 1) >= minimo) fim += s;
+      return fim;
+    }
+    if (esq) h.de = ponta(h.de, -1);
+    if (dir) h.ate = ponta(h.ate, 1);
+    m.larg = h.ate - h.de;
+
+    L.e = { pos: esq ? h.de : 2 * m.eixo - h.ate, ativa: esq };
+    L.d = { pos: dir ? h.ate : 2 * m.eixo - h.de, ativa: dir };
+
+    // só é claro se as proporções forem de um T ou de uma dupla e as linhas explicarem os pontos
+    alta = Math.abs(L.pa.pos - h.pos);
+    claro = claro && m.larg >= 0.6 * alta && m.larg <= 3 * alta && explicadosT(S, L) >= 0.7;
+
+    // num T a aba pouco passa da altura; numa dupla de abas iguais tem pelo menos o dobro. Desfazem
+    // o engano a alma fina (½ HEA: 5 a 6 % da aba) e a alma grossa (duplas com as abas maiores juntas)
+    var f = familia || ((m.larg > 1.7 * alta ? !dois || esp > 0.07 * m.larg : dois && esp > 0.17 * m.larg) ? "LL" : "T");
+    if (familia && !claro) avisos.push("A aba e a alma não se veem bem: confirme no desenho que a aba está deitada (senão, rode 90°) e recorte as peças vizinhas.");
+    if (!dois) avisos.push("Só vejo uma face da alma: a espessura dela fica por medir.");
+    if (!esq || !dir) avisos.push("Só vejo a aba de um lado da alma: mede-se a saliência desse lado.");
+    if (dentro && !c) avisos.push("Da aba só vejo a face de dentro: a altura lê-se curta da espessura da aba.");
+    if (!familia) avisos.push(f === "T" ? "Se forem duas cantoneiras costas com costas, escolha «Cantoneira dupla»." :
+      "Pelas proporções parecem duas cantoneiras costas com costas; se for um T, escolha «T».");
+    return { linhas: L, familia: f, ladoAlma: 0, avisos: avisos, valor: m.valor, claro: claro };
+  }
+  function explicadosT(S, L) {       // parte dos pontos a 2 mm das linhas, dentro dos seus troços
+    var us = [L.pa.pos].concat(["mf", "md"].filter(function (k) { return L[k].ativa; }).map(function (k) { return L[k].pos; }));
+    var u0 = Math.min.apply(null, us) - 2, u1 = Math.max.apply(null, us) + 2, n = 0, i;
+    function perto(k, x) { return L[k].ativa && Math.abs(x - L[k].pos) <= 2; }
+    for (i = 0; i < S.n; i++) {
+      var u = S.u[i], v = S.v[i];
+      if ((perto("mf", u) || perto("md", u)) && v > L.e.pos - 2 && v < L.d.pos + 2) n++;
+      else if ((perto("a1", v) || perto("a2", v)) && u > u0 && u < u1) n++;
+    }
+    return n / S.n;
+  }
+  function vaziaT(S, familia) {
+    var a = quantil(S.u, 0.02), b = quantil(S.u, 0.98), c = quantil(S.v, 0.02), d = quantil(S.v, 0.98), m = (c + d) / 2;
+    return { linhas: { mf: { pos: b, ativa: true }, md: { pos: b - 6, ativa: false }, e: { pos: c, ativa: true }, d: { pos: d, ativa: true },
+                       a1: { pos: m - 3, ativa: false }, a2: { pos: m + 3, ativa: false }, pa: { pos: a, ativa: true } },
+             familia: familia, ladoAlma: 0,
+             avisos: ["Não encontrei uma aba com a alma a meio: recorte os pontos das peças vizinhas, rode 90° ou ponha as linhas à mão."] };
+  }
+  function medirT(L, familia) {
+    var out = [], dupla = familia === "LL";
+    function dist(a, b) { return L[a].ativa && L[b].ativa ? Math.abs(L[a].pos - L[b].pos) : null; }
+    function junta(chave, valor) { if (valor !== null) out.push({ chave: chave, valor: valor }); }
+    var h = dist("pa", "mf"), hm = dist("pa", "md");
+    junta(dupla ? "junta" : "hponta", h !== null ? h : hm);     // a ponta da alma é um bordo: lê-se curta
+    var b = dist("e", "d"), sal = [];
+    if (b !== null && !dupla) junta("b", b);
+    else {
+      [["e", "a1"], ["d", "a2"]].forEach(function (p) { var x = dist(p[0], p[1]); if (x !== null) sal.push(x); });
+      if (sal.length) junta("sal", sal.reduce(function (x, y) { return x + y; }, 0) / sal.length);
+    }
+    junta(dupla ? "esp2" : "tw", dist("a1", "a2"));
+    junta("t", dist("mf", "md"));
+    return out;
   }
 
   // --- tubos redondos ------------------------------------------------------------------
@@ -975,6 +1130,7 @@ var Nuvem = (function () {
     var out = [];
     if (familia === "L") return medirL(L);
     if (familia === "RET") return medirR(L);
+    if (familia === "T" || familia === "LL") return medirT(L, familia);
     if (familia === "CHS") return L.di.ativa ? [{ chave: "dmaior", valor: L.di.pos }] : [];
     function dist(a, b) { return L[a].ativa && L[b].ativa ? L[a].pos - L[b].pos : null; }
     function media(x, y) { return x === null ? y : y === null ? x : (x + y) / 2; }
@@ -1050,6 +1206,15 @@ var Nuvem = (function () {
       p.push([d.t, d.av], [0, d.av]);
       return p;
     }
+    if (familia === "T") {            // origem a meio da face de fora da aba; a alma para u positivo
+      var m = d.tw / 2;
+      p.push([-d.b / 2, 0], [d.b / 2, 0], [d.b / 2, d.t]);
+      arco(m + r, d.t + r, 270, 180);
+      p.push([m, d.h], [-m, d.h]);
+      arco(-m - r, d.t + r, 360, 270);
+      p.push([-d.b / 2, d.t]);
+      return p;
+    }
     if (familia === "CHS") {
       for (k = 0; k < 72; k++) p.push([d.d / 2 * Math.cos(k * Math.PI / 36), d.d / 2 * Math.sin(k * Math.PI / 36)]);
       return p;
@@ -1072,7 +1237,7 @@ var Nuvem = (function () {
   return {
     preparar: preparar, seccao: seccao, propor: propor, medir: medir, contorno: contorno,
     recortar: recortar, ladosL: ladosL, hipoteses: hipoteses,
-    LINHAS: LINHAS, LINHAS_L: LINHAS_L, LINHAS_C: LINHAS_C, LINHAS_R: LINHAS_R,
+    LINHAS: LINHAS, LINHAS_L: LINHAS_L, LINHAS_C: LINHAS_C, LINHAS_T: LINHAS_T, LINHAS_R: LINHAS_R,
     encostarCirculo: encostarCirculo, dadosCirculo: dadosCirculo, ladoR: ladoR,
     lerLAS: lerLAS, proprios: proprios, mediana: mediana, quantil: quantil,
     normais: normais, eixoPelasNormais: eixoPelasNormais, melhorRotacao: melhorRotacao,

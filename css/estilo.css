@@ -33,7 +33,7 @@ h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
 .etq { font-size: 0.72rem; border: 1px solid currentColor; border-radius: 99px;
   padding: 0 0.5em; white-space: nowrap; }
 .etq-interior, .etq-interior2 { color: var(--etq-interior); } .etq-exterior { color: var(--etq-exterior); }
-.etq-minorante { color: var(--etq-minorante); } .etq-espessura, .etq-entre_faces { color: var(--etq-espessura); }
+.etq-minorante { color: var(--etq-minorante); } .etq-espessura, .etq-entre_faces, .etq-folga { color: var(--etq-espessura); }
 .medida-faces { color: var(--suave); font-size: 0.85rem; margin: 0.1rem 0 0.3rem; }
 .medida-campos { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
 input[type="text"], select { font: inherit; color: inherit; background: var(--fundo);

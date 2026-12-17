@@ -42,7 +42,8 @@ var Identificar = (function () {
     exterior: 3.5,          // simétrica (alturas com referência de contacto leem +3)
     minorante_abaixo: 1.5,  // catálogo quase nunca está abaixo da leitura
     minorante_acima: 20.0,  // quanto a nuvem pode sub-ler uma largura (visto até 17)
-    espessura: 1.5          // simétrica
+    espessura: 1.5,         // simétrica
+    folga: 14.0             // cantoneiras duplas: maior afastamento entre as duas (chapa de nó)
   };
 
   function janela(tipo, af) {
@@ -53,13 +54,14 @@ var Identificar = (function () {
       case "exterior": return { abaixo: af.exterior, acima: af.exterior };
       case "minorante": return { abaixo: af.minorante_abaixo, acima: af.minorante_acima };
       case "espessura": return { abaixo: af.espessura, acima: af.espessura };
+      case "folga": return { abaixo: af.folga, acima: af.espessura };
       case "entre_faces": return { abaixo: af.interior_acima, acima: af.interior_abaixo };
     }
     throw new Error("tipo de janela desconhecido: " + tipo);
   }
 
   // Desvio esperado (catálogo − leitura, mm), limitado à janela em uso.
-  var DESVIO_ESPERADO = { interior: -3.0, interior2: -6.0, entre_faces: 3.0 };
+  var DESVIO_ESPERADO = { interior: -3.0, interior2: -6.0, entre_faces: 3.0, folga: -6.0 };
   function esperado(tipo, j) {
     return Math.min(j.acima, Math.max(-j.abaixo, DESVIO_ESPERADO[tipo] || 0));
   }
@@ -120,9 +122,29 @@ var Identificar = (function () {
   }
 
   function candidatosT() {
-    return PERFIS_LT.T.linhas.map(function (l) {
-      return { des: l[0], serie: "T", dims: { h: l[1], b: l[2], t: l[3] } };
+    var out = PERFIS_LT.T.linhas.map(function (l) {
+      return { des: l[0], serie: "T", dims: { h: l[1], b: l[2], t: l[3], tw: l[3], r: l[4] } };
     });
+    // meios perfis: um I ou H cortado a meio da alma
+    ["IPE", "HEA", "HEB"].forEach(function (serie) {
+      PERFIS[serie].linhas.forEach(function (l) {
+        out.push({ des: "½ " + l[0], serie: "½ " + serie, dims: { h: l[1] / 2, b: l[2], t: l[4], tw: l[3], r: l[5] } });
+      });
+    });
+    return out;
+  }
+
+  // Duas cantoneiras costas com costas. aj: aba encostada; as: aba saliente.
+  function candidatosLL() {
+    var out = [];
+    PERFIS_LT.Liguais.linhas.forEach(function (l) {
+      out.push({ des: "2 " + l[0], serie: "2 L iguais", dims: { aj: l[1], as: l[1], t: l[2], r: l[3] } });
+    });
+    PERFIS_LT.Ldesiguais.linhas.forEach(function (l) {
+      out.push({ des: "2 " + l[0] + " (maiores juntas)", serie: "2 L desiguais", dims: { aj: l[1], as: l[2], t: l[3], r: l[4] } });
+      out.push({ des: "2 " + l[0] + " (menores juntas)", serie: "2 L desiguais", dims: { aj: l[2], as: l[1], t: l[3], r: l[4] } });
+    });
+    return out;
   }
 
   function candidatosTubo() {
@@ -159,6 +181,8 @@ var Identificar = (function () {
         Seccao[x[0]]().forEach(function (p) { areas[p.nome] = Seccao[x[1]](p).A; });
       });
     }
+    if (des.indexOf("½ ") === 0) return areas[des.slice(2)] / 2;
+    if (des.indexOf("2 L") === 0) return 2 * areas[des.slice(2).replace(/ \(.*/, "")];
     return areas[des];
   }
 
@@ -237,8 +261,8 @@ var Identificar = (function () {
       ]
     },
     T: {
-      nome: "T laminados (EN 10055)",
-      nota: "No T laminado o banzo e a alma são inclinados (2 % e 1,5 %): h − t é aproximado.",
+      nome: "T laminados (EN 10055) e meios perfis (½ IPE, ½ HEA, ½ HEB)",
+      nota: "No T laminado o banzo e a alma são inclinados (2 % e 1,5 %): h − t é aproximado. Nos meios perfis, h é metade da altura, sem descontar o corte.",
       candidatos: candidatosT,
       medidas: [
         { chave: "hmt", rotulo: "h − t, entre faces",
@@ -250,8 +274,36 @@ var Identificar = (function () {
         { chave: "b", rotulo: "b, largura da aba (minorante)",
           faces: "largura vista da aba — leitura é um mínimo",
           tipo: "minorante", cat: function (d) { return d.b; } },
-        { chave: "t", rotulo: "t, espessura",
-          faces: "espessura da aba ou da alma num bordo",
+        { chave: "hponta", rotulo: "h, até à ponta da alma",
+          faces: "da aba até onde a nuvem mostra a ponta da alma — é um mínimo",
+          tipo: "minorante", cat: function (d) { return d.h; } },
+        { chave: "sal", rotulo: "saliência da aba, de um só lado",
+          faces: "da face da alma até à ponta da aba, quando só se vê um lado — é um mínimo",
+          tipo: "minorante", cat: function (d) { return (d.b - d.tw) / 2; } },
+        { chave: "t", rotulo: "t, espessura da aba",
+          faces: "espessura da aba, entre faces ou num bordo",
+          tipo: "espessura", cat: function (d) { return d.t; } },
+        { chave: "tw", rotulo: "tw, espessura da alma",
+          faces: "espessura da alma (no T laminado é igual à da aba)",
+          tipo: "espessura", cat: function (d) { return d.tw; } }
+      ]
+    },
+    LL: {
+      nome: "Cantoneiras duplas, costas com costas",
+      nota: "A folga entre as duas cantoneiras (chapa de nó) não se conhece: a espessura das duas abas juntas só diz o máximo de t.",
+      candidatos: candidatosLL,
+      medidas: [
+        { chave: "junta", rotulo: "aba encostada (minorante)",
+          faces: "da aba saliente até à ponta das abas encostadas — é um mínimo",
+          tipo: "minorante", cat: function (d) { return d.aj; } },
+        { chave: "sal", rotulo: "parte saliente da outra aba (minorante)",
+          faces: "da face da aba encostada até à ponta da aba saliente: aba − t — é um mínimo",
+          tipo: "minorante", cat: function (d) { return d.as - d.t; } },
+        { chave: "esp2", rotulo: "as duas abas juntas, com a folga",
+          faces: "entre as duas faces visíveis das abas encostadas: 2·t mais a folga da chapa",
+          tipo: "folga", cat: function (d) { return 2 * d.t; } },
+        { chave: "t", rotulo: "t, espessura de uma cantoneira",
+          faces: "espessura de uma aba, entre faces ou num bordo",
           tipo: "espessura", cat: function (d) { return d.t; } }
       ]
     },
@@ -329,7 +381,7 @@ var Identificar = (function () {
     if (compativeis.length > 1) {
       var usadas = {};
       medidas.forEach(function (m) { usadas[m.chave] = true; });
-      [["tf", "tff"], ["dmaior", "dmaiorm"], ["dmenor", "dmenorm"]].forEach(function (g) {   // a mesma grandeza
+      [["tf", "tff"], ["b", "sal"], ["h", "hponta"], ["dmaior", "dmaiorm"], ["dmenor", "dmenorm"]].forEach(function (g) {   // a mesma grandeza
         if (usadas[g[0]] || usadas[g[1]]) usadas[g[0]] = usadas[g[1]] = true;
       });
       if (forma === "CHS") usadas.dmenor = usadas.dmenorm = true;

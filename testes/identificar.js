@@ -134,7 +134,7 @@ console.log("Área");
   ok(Math.abs(a / x[1] - 1) < 0.01, x[0] + ": " + (a || 0).toFixed(2) + " cm² (catálogo " + x[1] + ")");
 });
 const semArea = [];
-["IH", "U", "L", "T", "TUBO"].forEach(f => Identificar.FAMILIAS[f].candidatos().forEach(c => {
+["IH", "U", "L", "T", "LL", "TUBO"].forEach(f => Identificar.FAMILIAS[f].candidatos().forEach(c => {
   if (!(Identificar.area(c.des) > 0)) semArea.push(c.des);
 }));
 ok(!semArea.length, "todos os candidatos têm área" + (semArea.length ? ": faltam " + semArea.slice(0, 5) : ""));

@@ -68,7 +68,12 @@ quadrado é igual a uma cantoneira ou a um U: nesse caso é preciso escolher a f
 A tabela dos perfis possíveis mostra a **área da secção** e a diferença para a menor da lista. Nos
 tubos sem espessura medida mostra a gama do catálogo, e não se comparam.
 
-Ainda não trata T nem cantoneiras duplas.
+Nos **T** (laminados e meios perfis: ½ IPE, ½ HEA, ½ HEB) e nas **cantoneiras duplas**, costas com
+costas, a secção fica com a aba deitada e mede-se até à ponta da alma, que é um bordo e por isso um
+mínimo. Se só se vir a aba de um lado, mede-se a saliência desse lado. Nas duplas, a distância entre
+as duas faces das abas encostadas inclui a folga da chapa de nó, e só diz o máximo da espessura. A
+família só é escolhida sozinha quando a forma se vê bem; com peças vizinhas na amostra, recorte-as
+ou escolha à mão.
 
 ## Janelas por tipo de medição
 

@@ -65,7 +65,7 @@ function analisar(buf) {
 // a mesma sequência da página: se sair cantoneira, refaz-se com a orientação própria
 function analisarPrep(prep, forcada) {
   let S = Nuvem.seccao(prep, {}, forcada), r = Nuvem.propor(S, forcada);
-  if (!forcada && ["L", "CHS", "RET"].includes(r.familia)) { S = Nuvem.seccao(prep, {}, r.familia); r = Nuvem.propor(S, r.familia); }
+  if (!forcada && ["L", "CHS", "RET", "T", "LL"].includes(r.familia)) { S = Nuvem.seccao(prep, {}, r.familia); r = Nuvem.propor(S, r.familia); }
   const med = Nuvem.medir(r.linhas, r.familia), m = {};
   med.forEach(x => { m[x.chave] = x.valor; });
   return { prep, S, r, m, L: r.linhas, id: /CHS|RET/.test(r.familia) ? Identificar.identificar("TUBO", med, undefined, r.familia)
@@ -175,6 +175,27 @@ r = analisarPrep(Nuvem.preparar(Nuvem.lerLAS(doisLados)), "RET");
 ok(r.m.dmaiorm > 85 && r.m.dmaiorm <= 101 && r.m.dmenorm > 85, "como tubo, duas leituras mínimas (" + lido(r) + ")");
 ok(r.id.compativeis.some(c => c.des === "SHS 100×100"), "SHS 100×100 compatível");
 
+// --- T e cantoneiras duplas -----------------------------------------------------------------
+console.log("T e cantoneiras duplas");
+// T 50: aba por fora e por dentro, as duas faces da alma
+const T50 = [[0, -25, 0, 25, 700], [6, 9, 6, 25, 300], [6, -25, 6, -9, 300], [12, 3, 50, 3, 600], [12, -3, 50, -3, 600]];
+[0, 25, 90].forEach(giro => {
+  r = analisar(las(amostra(T50, 200, 10, 30, giro)));
+  ok(r.r.familia === "T" && perto(r.m.hponta, 50, 1.5) && perto(r.m.b, 50, 1.5) && perto(r.m.tw, 6, 0.7) && perto(r.m.t, 6, 0.7),
+    "T 50 rodado " + giro + "° (" + r.r.familia + ": " + lido(r) + ")");
+  ok(r.id.compativeis[0].des === "T 50", "T 50 em primeiro");
+});
+// o mesmo, visto só de um lado: mede-se a saliência
+r = analisarPrep(Nuvem.preparar(Nuvem.lerLAS(las(amostra([T50[0], T50[1], T50[3]], 200, 0, 30, 0)))), "T");
+ok(r.m.hponta > 47 && tem(r, "T 50") && r.m.tw === undefined, "T 50 sem um dos lados da alma: T 50 compatível (" + lido(r) + ")");
+// 2 L 50×50×5 com chapa de 8 mm: as abas salientes por fora, com a folga a meio
+const duas = [[0, 4, 0, 54, 700], [0, -54, 0, -4, 700], [5, 16, 5, 54, 300], [5, -54, 5, -16, 300], [12, 9, 50, 9, 600], [12, -9, 50, -9, 600]];
+r = analisar(las(amostra(duas, 200, 45, 30, 0)));
+ok(r.r.familia === "LL" && perto(r.m.junta, 50, 1.5) && perto(r.m.sal, 45, 1.5) && perto(r.m.esp2, 18, 0.8) && perto(r.m.t, 5, 0.7),
+  "2 L 50×50×5 com folga de 8 (" + r.r.familia + ": " + lido(r) + ")");
+ok(r.id.compativeis[0].des === "2 L 50×50×5", "2 L 50×50×5 em primeiro");
+ok(perto(r.id.compativeis[0].area, 2 * Identificar.area("L 50×50×5"), 0.001), "a área é a das duas");
+
 // --- medições e contorno ------------------------------------------------------------------
 console.log("Medições e contorno");
 const L = {};
@@ -226,6 +247,27 @@ if (ha.length) {
       const b = fs.readFileSync(path.join(dir, f)), r = analisar(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
       ok(r.r.familia === "CHS" && perto(r.m.dmaior, x[1], x[2]), f + ": " + r.r.familia + " " + lido(r) + ", arco " + (r.L.di || {}).arco + "°");
     });
+  });
+  // com peças vizinhas, recortadas [u0, u1, v0, v1]; perfis confirmados pelo Pedro
+  [["pilar.las", -80, 105, -95, 82, "HEA 180"], ["madre.las", -125, 80, -115, 88, "HEA 200"]].forEach(x => {
+    if (!fs.existsSync(path.join(pasta, x[0]))) return;
+    const b = fs.readFileSync(path.join(pasta, x[0])), p = Nuvem.preparar(Nuvem.lerLAS(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
+    const r = analisarPrep(Nuvem.recortar(p, Nuvem.seccao(p), x[1], x[2], x[3], x[4]));
+    ok(tem(r, x[5]), x[0] + " recortada: " + x[5] + " compatível (" + lido(r) + ")");
+  });
+  // cantoneiras duplas 25×25×3 com as duas abas encostadas à vista
+  ["3", "4", "5"].forEach(i => {
+    const f = path.join(pasta, "extraidas", "2L25x25x3_MONT_" + i + ".las");
+    if (!fs.existsSync(f)) return;
+    const b = fs.readFileSync(f), r = analisar(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+    ok(r.r.familia === "LL" && r.id.compativeis[0].des === "2 L 25×25×3", path.basename(f) + ": " + r.r.familia + " " + lido(r));
+  });
+  // banzos T 45 com a alma ao alto, uma face dela e meia aba à vista; a família escolhe-se à mão
+  ["2", "3", "4"].forEach(i => {
+    const f = path.join(pasta, "extraidas", "T45x45x5.5_" + i + ".las");
+    if (!fs.existsSync(f)) return;
+    const b = fs.readFileSync(f), r = analisarPrep(Nuvem.preparar(Nuvem.lerLAS(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))), "T");
+    ok(perto(r.m.hponta, 45, 2) && tem(r, "T 45"), path.basename(f) + ": " + lido(r));
   });
   // extraídas de peças com perfil já decidido: [filtro, família, aba maior entre, perfil]
   const extra = path.join(pasta, "extraidas");
