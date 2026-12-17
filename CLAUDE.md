@@ -63,10 +63,22 @@ mensagens de commit.
   tamanho aparece uma só vez, com a gama de espessuras.
 - **Área na tabela** (pedido do Pedro): vem de `js/seccao.js`, cópia do Steel_Frames. Não se comparam
   áreas de tubos sem a espessura medida. A área ordena a tração, não a encurvadura: a nota fica.
-- **Cantoneira, face de fora ou de dentro**: com as duas faces numa aba, a face única da outra é de
-  fora se passar por cima da espessura até ao canto, e de dentro se parar antes, na concordância.
+- **Cantoneira, face de fora ou de dentro** (17/12/2026): decidem as normais do LAS (campos extra
+  NormalX/Y/Z), se estiverem orientadas para o scanner; com todas viradas para cima (o «+Z» do
+  CloudCompare) ignoram-se. A forma do canto **não serve**: em 19 amostras reais a curva leu-se igual
+  por fora e por dentro. Sem normais fica «fora» (perfil mais pequeno, lado da segurança) e avisa-se;
+  com as duas faces numa aba, a face única da outra é de fora se passar por cima da espessura até ao
+  canto, e de dentro se parar antes.
+- **Aba medida da face de dentro** = aba − t: chaves `amaiord`/`amenord`, também minorantes. Um L 80×80×8
+  visto por dentro lê 68 e já foi tomado por L 70.
+- As pontas das abas descontam 0,43 σ da suavização (os casos sintéticos liam 0,7 mm a mais). Só nas
+  cantoneiras simples; T, duplas e tubos ficaram como estavam.
+- Aba com menos de 15 % da densidade de pontos da outra: ponta desligada, com aviso.
 - Uma amostra com banzo ou chapa encostados à cantoneira não se separa sozinha: é para isso que
   serve o recorte. Não tentar adivinhar a peça nesses casos.
+- **As linhas ficam onde o utilizador as larga** (pedido do Pedro, 17/12/2026): o encosto automático, a
+  4 mm, desfazia o ajuste fino nas peças pequenas. Encostar é a pedido (duplo clique) ou com a caixa
+  ligada, e aí só a 10 pixéis.
 - Trocar a face de fora pela de dentro é sempre **proposta** ao utilizador, nunca feita sozinha.
 - **h − 2tf tem janela própria** (`interior2`: catálogo até 10 mm abaixo da leitura, desvio esperado
   −6), por envolver duas faces de dentro (decisão do Pedro, 17/12/2026). h − tf fica nos 6 mm.

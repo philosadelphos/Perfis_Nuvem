@@ -104,6 +104,11 @@ ok(nomes(r).includes("UPN 160"), "U: h−tf 152,5 (UPN 160: 149,5) + b 61: UPN 1
 r = Identificar.identificar("L", [{ chave: "amaior", valor: 47 }, { chave: "t", valor: 5.2 }]);
 ok(nomes(r).includes("L 50×50×5"), "L: aba 47 (minorante) + t 5,2: L 50×50×5");
 ok(!nomes(r).includes("L 45×45×5"), "L: aba 47 exclui 45 (minorante: 45 < 47 − 1,5)");
+r = Identificar.identificar("L", [{ chave: "amaiord", valor: 68 }, { chave: "amenord", valor: 68 }]);
+ok(nomes(r).includes("L 80×80×8") && !nomes(r).some(d => d.indexOf("L 70×70") === 0),
+   "L: 68 desde a face de dentro (aba − t) aceita o L 80×80×8 e exclui o L 70");
+r = Identificar.identificar("L", [{ chave: "amaior", valor: 76.5 }]);
+ok(r.sugestao && ["t", "amenor"].includes(r.sugestao.chave), "L: para desempatar sugere-se a espessura ou a aba inteira, não a aba − t");
 
 r = Identificar.identificar("T", [{ chave: "hmt", valor: 45 }]);
 ok(nomes(r).some(d => d.indexOf("T 5") === 0),

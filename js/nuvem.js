@@ -22,6 +22,42 @@ var Nuvem = (function () {
   var MAX_PONTOS = 40000;   // acima disto, a amostra é reduzida por igual
 
   // --- leitura de LAS ---------------------------------------------------------
+  // Normais gravadas no ficheiro (o CloudCompare guarda-as em campos extra, NormalX, NormalY e
+  // NormalZ). Devolve [{ p: posição no registo, d: precisão dupla }] ou null.
+  var BASE_LAS = [20, 28, 26, 34, 57, 63, 30, 36, 38, 59, 67];
+  function camposNormais(dv, cabecalho, inicio, formato, tamanho) {
+    function texto(p, n) {
+      var x = "";
+      for (var i = 0; i < n && dv.getUint8(p + i); i++) x += String.fromCharCode(dv.getUint8(p + i));
+      return x;
+    }
+    var p = cabecalho, nv = dv.getUint32(100, true), onde = BASE_LAS[formato], c = [null, null, null];
+    if (onde === undefined) return null;
+    for (var k = 0; k < nv && p + 54 <= inicio; k++) {
+      var longo = dv.getUint16(p + 20, true);
+      if (p + 54 + longo > inicio) return null;
+      if (texto(p + 2, 16) === "LASF_Spec" && dv.getUint16(p + 18, true) === 4) {
+        for (var q = p + 54; q + 192 <= p + 54 + longo; q += 192) {
+          var tipo = dv.getUint8(q + 2), nome = /^n(?:ormal)?[ _]?([xyz])$/i.exec(texto(q + 4, 32).trim());
+          var bytes = tipo ? [1, 1, 2, 2, 4, 4, 8, 8, 4, 8][(tipo - 1) % 10] * Math.ceil(tipo / 10) : dv.getUint8(q + 3);
+          if (nome && (tipo === 9 || tipo === 10)) c["xyz".indexOf(nome[1].toLowerCase())] = { p: onde, d: tipo === 10 };
+          onde += bytes;
+        }
+      }
+      p += 54 + longo;
+    }
+    return c[0] && c[1] && c[2] && onde <= tamanho ? c : null;
+  }
+
+  // As normais só servem para saber de que lado se viu a face se apontarem para o scanner. Se
+  // nenhuma olhar para baixo, podem ter sido orientadas por convenção (o «+Z» que o CloudCompare
+  // propõe ao calculá-las), e aí diriam «de fora» a uma face vista por dentro: não se usam.
+  function normaisOrientadas(M, n) {
+    var baixo = 0;
+    for (var i = 0; i < n; i++) if (M[3 * i + 2] < -0.02) baixo++;
+    return baixo >= 0.005 * n;
+  }
+
   function lerLAS(buffer) {
     var dv = new DataView(buffer);
     if (buffer.byteLength < 227 || dv.getUint32(0, false) !== 0x4C415346) {
@@ -50,13 +86,16 @@ var Nuvem = (function () {
     // origem no primeiro ponto, em inteiros: não se perde precisão com coordenadas grandes
     var o = [0, 4, 8].map(function (d) { return dv.getInt32(inicio + d, true); });
     var xyz = new Float64Array(3 * m);
+    var campos = camposNormais(dv, dv.getUint16(94, true), inicio, formato, tamanho), nor = campos && new Float32Array(3 * m);
     for (var i = 0; i < m; i++) {
       var p = inicio + Math.floor(i * passo) * tamanho;
       for (var k = 0; k < 3; k++) {
         xyz[3 * i + k] = (dv.getInt32(p + 4 * k, true) - o[k]) * esc[k] * 1000;   // mm
+        if (nor) nor[3 * i + k] = campos[k].d ? dv.getFloat64(p + campos[k].p, true) : dv.getFloat32(p + campos[k].p, true);
       }
     }
-    return { xyz: xyz, n: m, total: n,
+    if (nor && !normaisOrientadas(nor, m)) nor = null;
+    return { xyz: xyz, n: m, total: n, nor: nor,
              origem: o.map(function (v, k) { return v * esc[k] + off[k]; }) };
   }
 
@@ -244,6 +283,13 @@ var Nuvem = (function () {
     return c;
   }
 
+  // Componente com sinal das normais do ficheiro segundo uma direção.
+  function aoLongo(M, n, dir) {
+    var c = new Float32Array(n);
+    for (var i = 0; i < n; i++) c[i] = M[3 * i] * dir[0] + M[3 * i + 1] * dir[1] + M[3 * i + 2] * dir[2];
+    return c;
+  }
+
   // --- picos (faces) ------------------------------------------------------------
   // Densidade suavizada de uma lista de posições, em passos de 0,25 mm.
   var PASSO = 0.25;
@@ -422,8 +468,11 @@ var Nuvem = (function () {
     }
     if (acerto.trocar) base = baseDe(base.a, base.v);
     if (acerto.graus) base = rodarBase(base, acerto.graus);
-    var P = projetar(prep.nuvem, base);
+    var P = projetar(prep.nuvem, base), nor = prep.nuvem.nor;
     return { u: P.u, v: P.v, s: P.s, n: prep.nuvem.n, base: base,
+             // com sinal, só se o ficheiro trouxer as normais: para que lado olha cada ponto
+             nu: nor ? aoLongo(nor, prep.nuvem.n, base.u) : null,
+             nv: nor ? aoLongo(nor, prep.nuvem.n, base.v) : null,
              cu: componentes(prep.N, prep.nuvem.n, base.u),
              cv: componentes(prep.N, prep.nuvem.n, base.v),
              inclinacao: Math.asin(Math.min(1, Math.abs(base.a[2]))) * 180 / Math.PI,
@@ -432,11 +481,12 @@ var Nuvem = (function () {
 
   // Fica só com os pontos dentro de um retângulo da secção (para tirar peças vizinhas).
   function recortar(prep, S, u0, u1, v0, v1) {
-    var X = prep.nuvem.xyz, fica = [], i;
+    var X = prep.nuvem.xyz, M = prep.nuvem.nor, fica = [], i;
     for (i = 0; i < S.n; i++) if (S.u[i] >= u0 && S.u[i] <= u1 && S.v[i] >= v0 && S.v[i] <= v1) fica.push(i);
-    var xyz = new Float64Array(3 * fica.length);
+    var xyz = new Float64Array(3 * fica.length), nor = M && new Float32Array(3 * fica.length);
+    if (nor) fica.forEach(function (j, k) { for (var e = 0; e < 3; e++) nor[3 * k + e] = M[3 * j + e]; });
     fica.forEach(function (j, k) { xyz[3 * k] = X[3 * j]; xyz[3 * k + 1] = X[3 * j + 1]; xyz[3 * k + 2] = X[3 * j + 2]; });
-    return preparar({ xyz: xyz, n: fica.length, total: fica.length, origem: prep.nuvem.origem });
+    return preparar({ xyz: xyz, nor: nor, n: fica.length, total: fica.length, origem: prep.nuvem.origem });
   }
 
   // --- linhas ------------------------------------------------------------------
@@ -651,6 +701,8 @@ var Nuvem = (function () {
     });
     return junto.filter(function (b) {
       b.n = conta(v, (b.de + b.ate) / 2, (b.ate - b.de) / 2);
+      // a densidade suavizada só desce a 1/3 depois do bordo: 0,43 desvios-padrão de uma gaussiana
+      b.alem = 0.43 * (ralo ? 3 : 1.5);
       return b.ate - b.de >= 8 && b.n >= (ralo ? 12 : 20);
     });
   }
@@ -663,6 +715,17 @@ var Nuvem = (function () {
           .forEach(function (b) { out.push({ pos: f.pos, n: f.n, ruido: f.ruido, b: b }); });
       });
     return out;
+  }
+
+  // Para que lado olha uma face, segundo as normais do ficheiro: 1, −1 ou 0 (não se sabe).
+  function sentido(q, outro, nq, f) {
+    if (!nq) return 0;
+    var mais = 0, menos = 0;
+    for (var i = 0; i < q.length; i++) {
+      if (Math.abs(q[i] - f.pos) > 2 || outro[i] < f.b.de || outro[i] > f.b.ate || Math.abs(nq[i]) < 0.7) continue;
+      if (nq[i] > 0) mais++; else menos++;
+    }
+    return mais + menos < 12 || Math.max(mais, menos) < 0.8 * (mais + menos) ? 0 : mais > menos ? 1 : -1;
   }
 
   // Duas faces perpendiculares que se encontram num canto: H em u = cte, V em v = cte.
@@ -695,26 +758,47 @@ var Nuvem = (function () {
       return c && Math.abs(c.pos - f.pos) <= Math.max(5, 0.2 * (f.b.ate - f.b.de) + 2) ? c : null;
     }
     var h2 = outra(S.u, S.v, h), v2 = outra(S.v, S.u, v);
-    // com uma só face: a de fora chega ao canto; a de dentro para na concordância;
-    // se uma passa para lá do plano da outra, essa outra é a de dentro
-    var hDentro = melhor.gV < -2 || (melhor.gH > 3 && melhor.gV > 3);
-    var vDentro = melhor.gH < -2 || (melhor.gH > 3 && melhor.gV > 3);
+    // as normais do ficheiro dizem-no sem dúvida: a face de dentro olha para o lado da outra aba.
+    // Uma segunda face do lado errado é então ruído, ou outra peça
+    var nH = sentido(S.u, S.v, S.nu, h) * sV, nV = sentido(S.v, S.u, S.nv, v) * sH;
+    function oposta(q, o, nq, f, f2, lado, n) {
+      return (f.pos - f2.pos) * lado * n > 0 && sentido(q, o, nq, { pos: f2.pos, b: f.b }) * lado === -n;
+    }
+    if (nH && h2 && !oposta(S.u, S.v, S.nu, h, h2, sV, nH)) h2 = null;
+    if (nV && v2 && !oposta(S.v, S.u, S.nv, v, v2, sH, nV)) v2 = null;
+    // sem normais, e com uma só face de cada aba, a forma do canto não chega: nas amostras reais a
+    // curva lê-se igual por fora e por dentro. Só é certo que, se uma face passa para lá do plano da
+    // outra, essa outra é a de dentro. Na dúvida fica «fora», que dá o perfil mais pequeno
+    var hDentro = melhor.gV < -2, vDentro = melhor.gH < -2;
     if (h2) hDentro = (h.pos - h2.pos) * sV > 0;
     if (v2) vDentro = (v.pos - v2.pos) * sH > 0;
     // com as duas faces numa aba, a face única da outra é de fora se passar por cima da
     // espessura até ao canto; se parar antes (na concordância), é a de dentro
     if (v2 && !h2) hDentro = ((sH > 0 ? h.b.de : h.b.ate) - (v.pos + v2.pos) / 2) * sH > 0;
     if (h2 && !v2) vDentro = ((sV > 0 ? v.b.de : v.b.ate) - (h.pos + h2.pos) / 2) * sV > 0;
+    if (nH) hDentro = nH > 0;
+    if (nV) vDentro = nV > 0;
     poe(hDentro ? "hd" : "hf", h); if (h2) poe(hDentro ? "hf" : "hd", h2);
     poe(vDentro ? "vd" : "vf", v); if (v2) poe(vDentro ? "vf" : "vd", v2);
     if (!h2) L[hDentro ? "hf" : "hd"].pos = h.pos + (hDentro ? -5 : 5) * sV;
     if (!v2) L[vDentro ? "vf" : "vd"].pos = v.pos + (vDentro ? -5 : 5) * sH;
-    L.ph = { pos: sH > 0 ? h.b.ate : h.b.de, ativa: true };
-    L.pv = { pos: sV > 0 ? v.b.ate : v.b.de, ativa: true };
-    if (hDentro && !h2) avisos.push("Da aba horizontal só vejo a face de dentro: a aba vertical mede-se a partir dela e lê-se curta da espessura.");
-    if (vDentro && !v2) avisos.push("Da aba vertical só vejo a face de dentro: a aba horizontal mede-se a partir dela e lê-se curta da espessura.");
+    L.ph = { pos: (sH > 0 ? h.b.ate : h.b.de) - sH * h.b.alem, ativa: true };
+    L.pv = { pos: (sV > 0 ? v.b.ate : v.b.de) - sV * v.b.alem, ativa: true };
+    // uma aba quase sem pontos: onde eles acabam não é a ponta da aba
+    var dH = h.b.n / (h.b.ate - h.b.de), dV = v.b.n / (v.b.ate - v.b.de);
+    [["horizontal", h, dH / dV, "ph"], ["vertical", v, dV / dH, "pv"]].forEach(function (x) {
+      if (x[2] >= 0.15) return;
+      L[x[3]].ativa = false;
+      avisos.push("A aba " + x[0] + " tem só " + x[1].b.n + " pontos: o sítio onde acabam pode não ser a ponta, e deixei essa linha desligada. " +
+        "Ligue-a se no desenho vir o fim da aba.");
+    });
+    if (hDentro && !h2) avisos.push("Da aba horizontal só vejo a face de dentro: a aba vertical mede-se a partir dela e compara-se com a aba do catálogo menos a espessura.");
+    if (vDentro && !v2) avisos.push("Da aba vertical só vejo a face de dentro: a aba horizontal mede-se a partir dela e compara-se com a aba do catálogo menos a espessura.");
+    if ((!h2 && !nH) || (!v2 && !nV)) avisos.push("Não consigo confirmar se as faces são as de fora ou as de dentro, porque " +
+      (S.nu ? "as normais do ficheiro não são claras" : "o ficheiro não traz normais que o digam") +
+      ". Se a peça foi vista do lado de dentro do canto, passe as faces a «dentro»: muda o perfil.");
     if (!h2 && !v2) avisos.push("Só vejo uma face de cada aba: a espessura fica por medir.");
-    if (!h2 && !v2) avisos.push("Se a peça for um tubo, escolha «Tubo quadrado ou retangular»: visto só por duas faces, parece uma cantoneira.");
+    if (!h2 && !v2 && nH <= 0 && nV <= 0) avisos.push("Se a peça for um tubo, escolha «Tubo quadrado ou retangular»: visto só por duas faces, parece uma cantoneira.");
     return { linhas: L, familia: "L", ladoAlma: 0, sH: sH, sV: sV, avisos: avisos,
              pontos: h.b.n + v.b.n };
   }
@@ -1163,16 +1247,20 @@ var Nuvem = (function () {
     });
   }
 
-  // Cada aba mede-se da face da outra (a de fora, se se vir) até à ponta.
+  // Cada aba mede-se da face da outra (a de fora, se se vir) até à ponta. A partir da de dentro
+  // falta-lhe a espessura: são as medidas «amaiord» e «amenord», que se comparam com a aba − t.
   function medirL(L) {
     var out = [], abas = [], esp = [];
-    if (L.ph.ativa && (L.vf.ativa || L.vd.ativa)) abas.push(Math.abs(L.ph.pos - (L.vf.ativa ? L.vf : L.vd).pos));
-    if (L.pv.ativa && (L.hf.ativa || L.hd.ativa)) abas.push(Math.abs(L.pv.pos - (L.hf.ativa ? L.hf : L.hd).pos));
-    abas.sort(function (a, b) { return b - a; });
-    if (abas.length) out.push({ chave: "amaior", valor: abas[0] });
-    if (abas.length > 1) out.push({ chave: "amenor", valor: abas[1] });
     if (L.hf.ativa && L.hd.ativa) esp.push(Math.abs(L.hf.pos - L.hd.pos));
     if (L.vf.ativa && L.vd.ativa) esp.push(Math.abs(L.vf.pos - L.vd.pos));
+    [["ph", "vf", "vd"], ["pv", "hf", "hd"]].forEach(function (x) {
+      if (!L[x[0]].ativa || (!L[x[1]].ativa && !L[x[2]].ativa)) return;
+      var dentro = !L[x[1]].ativa, valor = Math.abs(L[x[0]].pos - L[dentro ? x[2] : x[1]].pos);
+      // para saber qual é a maior, soma-se a espessura (a medida, ou 1/10 da aba)
+      abas.push({ valor: valor, sufixo: dentro ? "d" : "", inteira: valor + (dentro ? (esp.length ? esp[0] : valor / 10) : 0) });
+    });
+    abas.sort(function (a, b) { return b.inteira - a.inteira; });
+    abas.forEach(function (a, i) { out.push({ chave: (i ? "amenor" : "amaior") + a.sufixo, valor: a.valor }); });
     if (esp.length) out.push({ chave: "t", valor: esp.reduce(function (a, b) { return a + b; }, 0) / esp.length });
     return out;
   }

@@ -255,6 +255,12 @@ var Identificar = (function () {
         { chave: "amenor", rotulo: "aba menor (minorante)",
           faces: "comprimento visto da aba menor (nas abas iguais, repete a maior)",
           tipo: "minorante", cat: function (d) { return d.amenor; } },
+        { chave: "amaiord", rotulo: "aba maior − t, vista por dentro (minorante)",
+          faces: "da face de DENTRO da outra aba até à ponta, quando a de fora não se vê: falta-lhe a espessura",
+          tipo: "minorante", soNuvem: true, cat: function (d) { return d.amaior - d.t; } },
+        { chave: "amenord", rotulo: "aba menor − t, vista por dentro (minorante)",
+          faces: "o mesmo, na aba menor",
+          tipo: "minorante", soNuvem: true, cat: function (d) { return d.amenor - d.t; } },
         { chave: "t", rotulo: "t, espessura",
           faces: "entre a face de fora e a de dentro da MESMA aba, ou num bordo",
           tipo: "espessura", cat: function (d) { return d.t; } }
@@ -381,13 +387,13 @@ var Identificar = (function () {
     if (compativeis.length > 1) {
       var usadas = {};
       medidas.forEach(function (m) { usadas[m.chave] = true; });
-      [["tf", "tff"], ["b", "sal"], ["h", "hponta"], ["dmaior", "dmaiorm"], ["dmenor", "dmenorm"]].forEach(function (g) {   // a mesma grandeza
+      [["tf", "tff"], ["amaior", "amaiord"], ["amenor", "amenord"], ["b", "sal"], ["h", "hponta"], ["dmaior", "dmaiorm"], ["dmenor", "dmenorm"]].forEach(function (g) {   // a mesma grandeza
         if (usadas[g[0]] || usadas[g[1]]) usadas[g[0]] = usadas[g[1]] = true;
       });
       if (forma === "CHS") usadas.dmenor = usadas.dmenorm = true;
       var melhor = null;
       fam.medidas.forEach(function (def) {
-        if (usadas[def.chave]) return;
+        if (usadas[def.chave] || def.soNuvem) return;    // à fita mede-se a aba inteira
         var vals = {};
         compativeis.forEach(function (c) {
           vals[def.cat(c.dims).toFixed(1)] = true;

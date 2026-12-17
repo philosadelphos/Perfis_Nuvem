@@ -307,7 +307,7 @@
     var d = perfil.dims, l = Nuvem.ladosL(L);
     var u0 = L.hf.ativa || !L.hd.ativa ? L.hf.pos : L.hd.pos - d.t * l.sV;
     var v0 = L.vf.ativa || !L.vd.ativa ? L.vf.pos : L.vd.pos - d.t * l.sH;
-    var deitada = Math.abs(L.ph.pos - l.v) >= Math.abs(L.pv.pos - l.h);
+    var deitada = Math.abs(L.ph.pos - v0) >= Math.abs(L.pv.pos - u0);
     var pts = Nuvem.contorno("L", { ah: deitada ? d.amaior : d.amenor, av: deitada ? d.amenor : d.amaior, t: d.t, r: d.r });
     g.beginPath();
     pts.forEach(function (p, i) {
@@ -422,24 +422,25 @@
     var m = q.reduce(function (a, b) { return a + b; }, 0) / (q.length || 1);
     L[k].ruido = Math.sqrt(q.reduce(function (a, b) { return a + (b - m) * (b - m); }, 0) / (q.length || 1));
   }
-  function encostar(k) {
+  function encostar(k, alcance) {
     if (eBordo(k)) return;                    // os bordos não são faces
     var q = pontosDe(k), perto = q.filter(function (x) { return Math.abs(x - L[k].pos) <= 8; });
-    var p = Nuvem.picos(perto, 0.15).filter(function (f) { return Math.abs(f.pos - L[k].pos) <= 4; })
+    var p = Nuvem.picos(perto, 0.15).filter(function (f) { return Math.abs(f.pos - L[k].pos) <= alcance; })
       .sort(function (a, b) { return Math.abs(a.pos - L[k].pos) - Math.abs(b.pos - L[k].pos); })[0];
     if (p) L[k].pos = p.pos;
   }
-  function mudar(k, pos, comEncosto) {
+  // alcance (mm): até onde a linha procura a face a que encosta; 0, fica onde a puseram
+  function mudar(k, pos, alcance) {
     if (k !== "centro") L[k].pos = pos;
     if (familia === "CHS") {
-      if (comEncosto && $("#encostar").checked) {
+      if (alcance) {
         var c = Nuvem.encostarCirculo(S, L);
         if (c) { L.ou.pos = c.u; L.ov.pos = c.v; L.di.pos = 2 * c.r; }
       }
       contar("di"); atualizar();
       return;
     }
-    if (comEncosto && $("#encostar").checked) encostar(k);
+    if (alcance) encostar(k, alcance);
     if (!eBordo(k)) contar(k);
     atualizar();
   }
@@ -527,9 +528,20 @@
       if (r.mexeu) recortar(r); else desenhar();
       return;
     }
-    if (arrasto && arrasto.k && arrasto.mexeu) mudar(arrasto.k, arrasto.k === "centro" ? 0 : L[arrasto.k].pos, true);
+    // a linha fica onde foi largada. Com o encosto ligado, só vai à face que estiver a 10 pixéis:
+    // aproximando com a roda, o ajuste fino nunca é desfeito
+    if (arrasto && arrasto.k && arrasto.mexeu) {
+      mudar(arrasto.k, arrasto.k === "centro" ? 0 : L[arrasto.k].pos, $("#encostar").checked ? Math.min(4, 10 / vista.esc) : 0);
+    }
     arrasto = null;
   }
+  tela.addEventListener("dblclick", function (e) {     // encostar só esta linha, a pedido
+    if (!S || aRecortar) return;
+    var p = posEvento(e), k = linhaEm(p[0], p[1]);
+    if (!k) return;
+    escolhida = k;
+    mudar(k, k === "centro" ? 0 : L[k].pos, 4);
+  });
   tela.addEventListener("pointerup", largar);
   tela.addEventListener("pointercancel", function () { arrasto = null; if (S) desenhar(); });
   tela.addEventListener("wheel", function (e) {
@@ -548,13 +560,13 @@
       if (!s) return;
       e.preventDefault();
       var q = escolhida === "di" ? "di" : s[0];
-      mudar(q, L[q].pos + s[1] * passo, false);
+      mudar(q, L[q].pos + s[1] * passo, 0);
       return;
     }
     var d = horizontal(escolhida) ? { ArrowUp: 1, ArrowDown: -1 }[e.key] : { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!d) return;
     e.preventDefault();
-    mudar(escolhida, L[escolhida].pos + d * passo, false);
+    mudar(escolhida, L[escolhida].pos + d * passo, 0);
   });
 
   // --- painel ------------------------------------------------------------------------
@@ -583,7 +595,7 @@
       });
       l.querySelector(".pos").addEventListener("change", function (e) {
         var v = lerNumero(e.target.value);
-        if (!isNaN(v)) { escolhida = k; mudar(k, v, false); } else atualizar();
+        if (!isNaN(v)) { escolhida = k; mudar(k, v, 0); } else atualizar();
       });
       var t = l.querySelector(".troca");
       if (t) t.addEventListener("click", function () {
@@ -618,6 +630,7 @@
   var ROTULOS = { h: "h, altura total", hmtf: "h − tf", hm2tf: "h − 2·tf", b: "b, largura (é um mínimo)",
                   tff: "tf, entre faces (lê-se por defeito)", tw: "tw, alma",
                   amaior: "aba maior (é um mínimo)", amenor: "aba menor (é um mínimo)", t: "t, espessura",
+                  amaiord: "aba maior − t, por dentro (é um mínimo)", amenord: "aba menor − t, por dentro (é um mínimo)",
                   dmaior: "lado maior, entre faces", dmenor: "lado menor, entre faces",
                   dmaiorm: "lado maior, até ao bordo (é um mínimo)", dmenorm: "lado menor, até ao bordo (é um mínimo)" };
   Object.assign(ROTULOS, { hponta: "h, até à ponta da alma (é um mínimo)", sal: "saliência da aba (é um mínimo)", junta: "aba encostada (é um mínimo)",

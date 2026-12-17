@@ -21,7 +21,9 @@ alinha-a com o eixo, propõe as linhas das faces e mede. O ficheiro não sai do 
 <p>Corte 10 a 50 cm de uma só peça, longe dos nós, das chapas e das madres. Perfis I, H, U, T,
 cantoneiras (simples e duplas) e tubos. Não é preciso rodar a nuvem: as diagonais entram como estão. Se vierem pontos de peças
 vizinhas, use «Recortar pontos» e desenhe um retângulo à volta da peça.</p>
-<p>No CloudCompare, guarde em <strong>LAS</strong> (não em LAZ). As unidades têm de ser metros.</p>
+<p>No CloudCompare, guarde em <strong>LAS</strong> (não em LAZ). As unidades têm de ser metros. Se a nuvem
+tiver normais orientadas para o scanner, guarde-as também: nas cantoneiras são elas que dizem se uma face
+é a de fora ou a de dentro.</p>
 <p><strong>Face de fora ou de dentro.</strong> É o que mais conta. A alma interrompe a face de dentro
 de um I ou H; a de fora é contínua. A página propõe, mas confirme no desenho: com a face trocada,
 lê-se h onde se mediu h − t<sub>f</sub>.</p>
@@ -40,12 +42,13 @@ lê-se h onde se mediu h − t<sub>f</sub>.</p>
     <div class="barra">
       <span class="grupo" id="vistas">
       </span>
-      <label><input type="checkbox" id="encostar" checked> encostar à face mais próxima</label>
+      <label><input type="checkbox" id="encostar" autocomplete="off"> encostar à face ao largar</label>
       <button type="button" id="recortar">Recortar pontos</button>
       <button type="button" id="todos" hidden>Repor todos os pontos</button>
     </div>
     <canvas id="tela" tabindex="0" aria-label="Secção da amostra, com as linhas de medição. Setas: 0,1 mm; com Shift: 1 mm."></canvas>
-    <p class="suave">Arraste as linhas. Setas do teclado: 0,1 mm (com Shift, 1 mm). Roda do rato: aproximar;
+    <p class="suave">Arraste as linhas: ficam onde as largar. Duplo clique numa linha: encosta à face mais
+    próxima. Setas do teclado: 0,1 mm (com Shift, 1 mm). Roda do rato: aproximar;
     arrastar o fundo: deslocar. À direita e em baixo, a quantidade de pontos em cada posição.</p>
     <div class="barra">
       <button id="rodar90">Rodar 90°</button>

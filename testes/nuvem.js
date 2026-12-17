@@ -27,7 +27,11 @@ let semente = 12345;
 function acaso() { semente = (semente * 1103515245 + 12345) % 2147483648; return semente / 2147483648; }
 function ruido(s) { return s * Math.sqrt(-2 * Math.log(acaso() + 1e-12)) * Math.cos(2 * Math.PI * acaso()); }
 
-// faces: [u0, v0, u1, v1, pontos]; a peça tem «comp» mm, inclinação e azimute dados
+// sequência à parte, para as normais não mudarem os pontos das outras amostras
+let semente2 = 777;
+function dNormal() { semente2 = (semente2 * 1103515245 + 12345) % 2147483648; return 0.3 * (semente2 / 2147483648 - 0.5); }
+
+// faces: [u0, v0, u1, v1, pontos, lado para onde olha]; a peça tem «comp» mm, inclinação e azimute dados
 function amostra(faces, comp, inclinacao, azimute, giro) {
   const r = Math.PI / 180, ci = Math.cos(inclinacao * r), si = Math.sin(inclinacao * r);
   const a = [ci * Math.cos(azimute * r), ci * Math.sin(azimute * r), si];
@@ -36,23 +40,35 @@ function amostra(faces, comp, inclinacao, azimute, giro) {
   const cg = Math.cos(giro * r), sg = Math.sin(giro * r);
   const u = u0.map((x, i) => x * cg + v0[i] * sg), v = u0.map((x, i) => -x * sg + v0[i] * cg);
   const pts = [];
+  pts.normais = [];
   for (const f of faces) {
     const du = f[2] - f[0], dv = f[3] - f[1], m = Math.hypot(du, dv);
     for (let i = 0; i < f[4]; i++) {
       const t = acaso(), s = (acaso() - 0.5) * comp, e = ruido(0.8);
       const pu = f[0] + t * du + e * dv / m, pv = f[1] + t * dv - e * du / m;
       pts.push([0, 1, 2].map(k => (pu * u[k] + pv * v[k] + s * a[k]) / 1000));
+      // f[5]: para que lado olha a face (1 ou −1), com a dispersão própria de uma normal medida
+      const nu = (f[5] || 1) * dv / m + dNormal(), nv = -(f[5] || 1) * du / m + dNormal(), na = dNormal(), c = Math.hypot(nu, nv, na);
+      pts.normais.push([0, 1, 2].map(k => (nu * u[k] + nv * v[k] + na * a[k]) / c));
     }
   }
   return pts;
 }
 
+// opcoes.normais: uma normal [x, y, z] por ponto, em campos extra, como faz o CloudCompare
 function las(pts, opcoes) {
   opcoes = opcoes || {};
-  const cab = 227, reg = 20, buf = new ArrayBuffer(cab + reg * pts.length), dv = new DataView(buf);
+  const M = opcoes.normais, cab = 227 + (M ? 54 + 3 * 192 : 0), reg = 20 + (M ? 24 : 0), buf = new ArrayBuffer(cab + reg * pts.length), dv = new DataView(buf);
   const off = [-41234.5, 164321.25, 80];
   dv.setUint32(0, 0x4C415346, false); dv.setUint8(24, 1); dv.setUint8(25, 2);
-  dv.setUint16(94, cab, true); dv.setUint32(96, cab, true);
+  dv.setUint16(94, 227, true); dv.setUint32(96, cab, true);
+  if (M) {
+    const texto = (p, x) => [...x].forEach((c, i) => dv.setUint8(p + i, c.charCodeAt(0)));
+    dv.setUint32(100, 1, true);
+    texto(229, "LASF_Spec"); dv.setUint16(245, 4, true); dv.setUint16(247, 3 * 192, true);
+    ["NormalX", "NormalY", "NormalZ"].forEach((x, k) => { dv.setUint8(281 + 192 * k + 2, 10); texto(281 + 192 * k + 4, x); });
+    M.forEach((m, i) => m.forEach((x, k) => dv.setFloat64(cab + i * reg + 20 + 8 * k, x, true)));
+  }
   dv.setUint8(104, opcoes.laz ? 0x80 : 0); dv.setUint16(105, reg, true);
   dv.setUint32(107, pts.length + (opcoes.aMais || 0), true);
   for (let k = 0; k < 3; k++) { dv.setFloat64(131 + 8 * k, 0.0001, true); dv.setFloat64(155 + 8 * k, off[k], true); }
@@ -129,6 +145,34 @@ r = analisar(las(amostra([[0, 0, 100, 0, 900], [0, 0, 0, 75, 700]], 200, 0, 20, 
 ok(r.r.familia === "L" && perto(r.m.amaior, 100, 2) && perto(r.m.amenor, 75, 2) && r.m.t === undefined,
   "100×75 só com faces de fora: sem espessura (" + lido(r) + ")");
 ok(r.L.hf.ativa && r.L.vf.ativa && !r.L.hd.ativa && !r.L.vd.ativa, "as duas faces vistas são as de fora");
+ok(r.r.avisos.some(a => /não traz normais/.test(a)), "sem normais no ficheiro, avisa que não confirma o lado das faces");
+// L 80×80×8 vista só por dentro: as duas faces a 8 mm do canto. Aba deitada em u, com as abas para + (+v e +u)
+const dentro80 = [[8, 8, 8, 80, 900, 1], [8, 8, 80, 8, 900, -1]];
+const fora80 = [[0, 0, 0, 80, 900, -1], [0, 0, 80, 0, 900, 1]];
+function comNormais(faces, muda, inc) {
+  const p = amostra(faces, 200, inc === undefined ? 30 : inc, 50, 0);
+  return analisar(las(p, { normais: muda ? p.normais.map(muda) : p.normais }));
+}
+r = comNormais(dentro80);
+ok(r.L.hd.ativa && r.L.vd.ativa && !r.L.hf.ativa && !r.L.vf.ativa, "com normais, as duas faces vistas são as de dentro");
+ok(perto(r.m.amaiord, 72, 1) && perto(r.m.amenord, 72, 1) && r.m.amaior === undefined, "mede-se a aba menos a espessura: 72 (" + lido(r) + ")");
+ok(tem(r, "L 80×80×8") && !tem(r, "L 70×70×7") && !r.r.avisos.some(a => /confirmar|tubo/.test(a)), "L 80×80×8 compatível, L 70×70×7 não, e não se lembra o tubo");
+r = comNormais(fora80);
+ok(r.L.hf.ativa && r.L.vf.ativa && perto(r.m.amaior, 80, 1) && tem(r, "L 80×80×8"), "as de fora, com normais (" + lido(r) + ")");
+// uma de dentro e a outra de fora, vistas de lados diferentes
+r = comNormais([[8, 8, 8, 80, 900, 1], [0, 0, 80, 0, 900, 1]]);
+ok(perto(r.m.amaior, 80, 1) && perto(r.m.amenord, 72, 1) && tem(r, "L 80×80×8"), "uma face de cada (" + lido(r) + ")");
+// normais todas viradas para cima por convenção, não para o scanner: não se usam
+r = comNormais(dentro80, n => n[2] < 0 ? n.map(x => -x) : n);
+ok(r.prep.nuvem.nor === null && r.r.avisos.some(a => /não traz normais/.test(a)), "normais orientadas por convenção: ignoradas, com aviso");
+// recortar não perde as normais
+r = comNormais(dentro80);
+ok(Nuvem.recortar(r.prep, r.S, -500, 500, -500, 500).nuvem.nor.length === 3 * r.prep.nuvem.n, "o recorte guarda as normais");
+// uma aba quase tapada: a ponta fica desligada
+r = comNormais([[0, 0, 0, 80, 900, -1], [0, 0, 50, 0, 45, 1]]);
+const pontas = ["ph", "pv"].filter(k => r.L[k].ativa);
+ok(r.r.familia === "L" && pontas.length === 1 && r.r.avisos.some(a => /tem só/.test(a)) && tem(r, "L 80×80×8"),
+  "aba com poucos pontos: ponta desligada, com aviso (" + lido(r) + ")");
 // encostada a um banzo largo: o recorte tem de isolar a cantoneira
 const comBanzo = [[0, 0, 80, 0, 900], [0, 0, 0, 80, 900], [18, 8, 80, 8, 400], [110, -100, 110, 120, 2500]];
 let todo = Nuvem.preparar(Nuvem.lerLAS(las(amostra(comBanzo, 200, 0, 20, 0))));
@@ -231,52 +275,64 @@ const esperadas = {
   "diagonal.las": r => r.r.familia === "U" && perto(r.m.h, 119, 2) && perto(r.S.inclinacao, 47, 0.5),
   "montante.las": r => r.r.familia === "U" && perto(r.m.h, 119, 2) && r.S.inclinacao > 89
 };
-const ha = Object.keys(esperadas).filter(f => fs.existsSync(path.join(pasta, f)));
+// as amostras podem estar arrumadas em subpastas: procuram-se pelo nome
+const sitio = {};
+(function ver(d) {
+  if (!fs.existsSync(d)) return;
+  fs.readdirSync(d, { withFileTypes: true }).forEach(x => {
+    if (x.isDirectory()) ver(path.join(d, x.name)); else if (/\.las$/i.test(x.name)) sitio[x.name] = path.join(d, x.name);
+  });
+})(pasta);
+const nomesReais = Object.keys(sitio).sort();
+const lerReal = f => { const b = fs.readFileSync(sitio[f]); return Nuvem.lerLAS(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
+const ha = Object.keys(esperadas).filter(f => sitio[f]);
 if (ha.length) {
   console.log("Amostras reais");
   ha.forEach(f => {
-    const b = fs.readFileSync(path.join(pasta, f));
-    const r = analisar(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+    const r = analisarPrep(Nuvem.preparar(lerReal(f)));
     ok(esperadas[f](r), f + ": " + Object.keys(r.m).map(k => k + " " + r.m[k].toFixed(1)).join(", "));
+  });
+  // cruzes de cobertura em L 80, vistas por fora, por dentro e uma face de cada: [nome, medições]
+  [["contraventamento.las", "amaior"], ["contraventamento_2.las", "amaiord,amenord"], ["contraventamento_2_1.las", "amaior,amenord"]].forEach(x => {
+    if (!sitio[x[0]]) return;
+    const r = analisarPrep(Nuvem.preparar(lerReal(x[0])));
+    ok(r.r.familia === "L" && Object.keys(r.m).join() === x[1] && tem(r, "L 80×80×7") && tem(r, "L 80×80×8"),
+      x[0] + ": L 80 compatível (" + lido(r) + ")");
   });
   // tubos redondos de 139,7 e 168,3 mm: [filtro, diâmetro, folga]
   [[/^CHS139/, 139.7, 5], [/^CHS168/, 168.3, 2]].forEach(x => {
-    const dir = path.join(pasta, "extraidas");
-    if (!fs.existsSync(dir)) return;
-    fs.readdirSync(dir).filter(f => x[0].test(f)).forEach(f => {
-      const b = fs.readFileSync(path.join(dir, f)), r = analisar(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+    nomesReais.filter(f => x[0].test(f)).forEach(f => {
+      const r = analisarPrep(Nuvem.preparar(lerReal(f)));
       ok(r.r.familia === "CHS" && perto(r.m.dmaior, x[1], x[2]), f + ": " + r.r.familia + " " + lido(r) + ", arco " + (r.L.di || {}).arco + "°");
     });
   });
   // com peças vizinhas, recortadas [u0, u1, v0, v1]; perfis confirmados pelo Pedro
   [["pilar.las", -80, 105, -95, 82, "HEA 180"], ["madre.las", -125, 80, -115, 88, "HEA 200"]].forEach(x => {
-    if (!fs.existsSync(path.join(pasta, x[0]))) return;
-    const b = fs.readFileSync(path.join(pasta, x[0])), p = Nuvem.preparar(Nuvem.lerLAS(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
+    if (!sitio[x[0]]) return;
+    const p = Nuvem.preparar(lerReal(x[0]));
     const r = analisarPrep(Nuvem.recortar(p, Nuvem.seccao(p), x[1], x[2], x[3], x[4]));
     ok(tem(r, x[5]), x[0] + " recortada: " + x[5] + " compatível (" + lido(r) + ")");
   });
   // cantoneiras duplas 25×25×3 com as duas abas encostadas à vista
   ["3", "4", "5"].forEach(i => {
-    const f = path.join(pasta, "extraidas", "2L25x25x3_MONT_" + i + ".las");
-    if (!fs.existsSync(f)) return;
-    const b = fs.readFileSync(f), r = analisar(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
-    ok(r.r.familia === "LL" && r.id.compativeis[0].des === "2 L 25×25×3", path.basename(f) + ": " + r.r.familia + " " + lido(r));
+    const f = "2L25x25x3_MONT_" + i + ".las";
+    if (!sitio[f]) return;
+    const r = analisarPrep(Nuvem.preparar(lerReal(f)));
+    ok(r.r.familia === "LL" && r.id.compativeis[0].des === "2 L 25×25×3", f + ": " + r.r.familia + " " + lido(r));
   });
   // banzos T 45 com a alma ao alto, uma face dela e meia aba à vista; a família escolhe-se à mão
   ["2", "3", "4"].forEach(i => {
-    const f = path.join(pasta, "extraidas", "T45x45x5.5_" + i + ".las");
-    if (!fs.existsSync(f)) return;
-    const b = fs.readFileSync(f), r = analisarPrep(Nuvem.preparar(Nuvem.lerLAS(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))), "T");
-    ok(perto(r.m.hponta, 45, 2) && tem(r, "T 45"), path.basename(f) + ": " + lido(r));
+    const f = "T45x45x5.5_" + i + ".las";
+    if (!sitio[f]) return;
+    const r = analisarPrep(Nuvem.preparar(lerReal(f)), "T");
+    ok(perto(r.m.hponta, 45, 2) && tem(r, "T 45"), f + ": " + lido(r));
   });
   // extraídas de peças com perfil já decidido: [filtro, família, aba maior entre, perfil]
-  const extra = path.join(pasta, "extraidas");
   [[/^L60x60_/, 55, 70], [/^L40x40/, 33, 41]].forEach(x => {
-    if (!fs.existsSync(extra)) return;
-    fs.readdirSync(extra).filter(f => x[0].test(f)).forEach(f => {
-      const b = fs.readFileSync(path.join(extra, f));
-      const r = analisar(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
-      ok(r.r.familia === "L" && r.m.amaior >= x[1] && r.m.amaior <= x[2], f + ": " + r.r.familia + " " + lido(r));
+    nomesReais.filter(f => x[0].test(f)).forEach(f => {
+      const r = analisarPrep(Nuvem.preparar(lerReal(f)));
+      const maior = r.m.amaior || r.m.amaiord;    // conforme a face donde se mede
+      ok(r.r.familia === "L" && maior >= x[1] && maior <= x[2], f + ": " + r.r.familia + " " + lido(r));
     });
   });
 } else console.log("Amostras reais: pasta ausente, não corridas");
