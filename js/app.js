@@ -59,6 +59,17 @@
     var div = $("#medidas");
     div.innerHTML = "";
     $("#nota-familia").textContent = fam.nota || "";
+    if (fam.formas) {
+      var esc = document.createElement("p");
+      esc.innerHTML = '<label>Forma: <select id="forma"><option value="">redondo, quadrado ou retangular</option>' +
+        Object.keys(fam.formas).map(function (f) {
+          return '<option value="' + f + '"' + (estado.forma === f ? " selected" : "") + ">" + fam.formas[f] + "</option>";
+        }).join("") + "</select></label>";
+      esc.querySelector("select").addEventListener("change", function (e) {
+        estado.forma = e.target.value; guardar(estado); calcular();
+      });
+      div.appendChild(esc);
+    }
     var vals = estado.valores[estado.familia] || {};
     fam.medidas.forEach(function (m) {
       var linha = document.createElement("div");
@@ -179,7 +190,7 @@
       return;
     }
 
-    var r = Identificar.identificar(estado.familia, medidas, estado.af);
+    var r = Identificar.identificar(estado.familia, medidas, estado.af, estado.forma);
     var html = htmlAvisos(avisos);
 
     html += "<h3>" + (r.compativeis.length === 1 ? "1 compatível" :
@@ -190,15 +201,19 @@
         var def = fam.medidas.find(function (m) { return m.chave === med.chave; });
         html += "<th>" + def.rotulo.split(",")[0] + "<br><span class='suave'>lido " + fmt(med.valor) + "</span></th>";
       });
-      html += "<th>desvio</th></tr></thead><tbody>";
-      r.compativeis.slice(0, 15).forEach(function (c) {
-        html += "<tr><td><strong>" + c.des + "</strong></td>";
+      var vistos = r.compativeis.slice(0, 15);
+      html += "<th>Área<br><span class='suave'>cm²</span></th><th>desvio</th></tr></thead><tbody>";
+      vistos.forEach(function (c) {
+        html += "<tr><td><strong>" + c.des + "</strong>" + (c.espessuras ? "<br><span class='suave'>t " +
+          fmt(c.espessuras[0], 1) + (c.espessuras.length > 1 ? " a " + fmt(c.espessuras[c.espessuras.length - 1], 1) : "") + "</span>" : "") + "</td>";
         c.desvios.forEach(function (d) {
           html += "<td>" + fmt(d.cat) + " <span class='suave'>(" + (d.desvio >= 0 ? "+" : "") + fmt(d.desvio) + ")</span></td>";
         });
+        var ar = Identificar.textoArea(c, vistos);
+        html += "<td>" + ar.valor + (ar.nota ? " <span class='suave'>(" + ar.nota + ")</span>" : "") + "</td>";
         html += "<td>" + fmt(c.score, 2) + "</td></tr>";
       });
-      html += "</tbody></table>";
+      html += "</tbody></table><p class='suave'>" + (vistos[0].espessuras ? Identificar.NOTA_AREA_TUBOS : Identificar.NOTA_AREA) + "</p>";
       if (r.compativeis.length > 15) html += '<p class="suave">… e mais ' + (r.compativeis.length - 15) + ". Acrescente uma medição.</p>";
     } else {
       html += '<p>Nenhum perfil cabe nas janelas. Confirme as faces de cada medição (um valor que não bate em nenhum h de catálogo costuma ser h − tf lido como h) ou alargue a Afinação.</p>';

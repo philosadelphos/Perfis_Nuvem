@@ -2,7 +2,8 @@
  * Perfis da Nuvem — amostras de nuvem de pontos (sem DOM, testável em node).
  *
  * Lê um LAS, encontra o eixo da peça, roda a nuvem para a secção e procura as
- * faces: banzos e alma de um I, H ou U; abas de uma cantoneira.
+ * faces: banzos e alma de um I, H ou U; abas de uma cantoneira; paredes de um
+ * tubo quadrado ou retangular. Nos tubos redondos ajusta um cilindro.
  *
  * Eixo: todas as faces de um perfil são paralelas ao eixo, logo o eixo é a
  * direção perpendicular a todas as normais locais. A direção principal dos
@@ -410,7 +411,11 @@ var Nuvem = (function () {
   function seccao(prep, acerto, familia) {
     acerto = acerto || {};
     var base = prep.base;
-    if (familia === "L" && Math.abs(base.v[2]) > Math.abs(base.u[2])) base = baseDe(base.a, base.v);
+    if (familia === "CHS") {          // num cilindro a rotação não conta, mas o eixo afina-se melhor
+      if (prep.cilindro === undefined) prep.cilindro = cilindro(prep);
+      if (prep.cilindro) base = prep.cilindro;
+    }
+    if ((familia === "L" || familia === "RET") && Math.abs(base.v[2]) > Math.abs(base.u[2])) base = baseDe(base.a, base.v);
     if (acerto.trocar) base = baseDe(base.a, base.v);
     if (acerto.graus) base = rodarBase(base, acerto.graus);
     var P = projetar(prep.nuvem, base);
@@ -435,6 +440,11 @@ var Nuvem = (function () {
   //            e, d: bordos da largura; a1, a2: as duas faces da alma.
   // L        — hf, hd: aba horizontal, face de fora e de dentro; ph: ponta dessa aba;
   //            vf, vd, pv: o mesmo na aba vertical (horizontal e vertical no desenho).
+  // CHS      — di: diâmetro; ou, ov: centro (altura e lado).
+  // RET      — tc, tb, te, td: faces de cima, de baixo, esquerda e direita; xc, xb, xe, xd: no
+  //            lugar de uma face que não se vê, o bordo até onde vão as paredes vizinhas.
+  var LINHAS_C = ["di", "ou", "ov"];
+  var LINHAS_R = ["tc", "xc", "tb", "xb", "te", "xe", "td", "xd"];
   var LINHAS_L = ["hf", "hd", "ph", "vf", "vd", "pv"];
   var LINHAS = ["cf", "cd", "bd", "bf", "e", "d", "a1", "a2"];
 
@@ -484,6 +494,14 @@ var Nuvem = (function () {
 
   function propor(S, familia) {
     if (familia === "L") return proporL(S) || vaziaL(S);
+    if (familia === "CHS") return proporC(S) || vaziaC(S);
+    if (familia === "RET") return proporR(S) || vaziaR(S);
+    if (!familia) {
+      var c = proporC(S);
+      if (c && c.claro) return c;
+      var q = proporR(S);
+      if (q && q.claro) return q;
+    }
     var r = proporBanzos(S);
     if (!familia && r.fraco) {        // sem dois banzos claros: será uma cantoneira?
       var l = proporL(S);
@@ -588,6 +606,9 @@ var Nuvem = (function () {
                     " e ponha-o lá para medir b.");
       }
     }
+    if (emU && !w2 && sos.length === 2) {
+      avisos.push("Se a peça for um tubo, escolha «Tubo quadrado ou retangular»: visto de três lados, parece um U.");
+    }
     // linhas inativas ficam perto de onde fariam sentido
     [["cf", "cd", 9], ["bf", "bd", -9]].forEach(function (t) {
       if (!L[t[1]].ativa) L[t[1]].pos = L[t[0]].pos - t[2];
@@ -682,6 +703,7 @@ var Nuvem = (function () {
     if (hDentro && !h2) avisos.push("Da aba horizontal só vejo a face de dentro: a aba vertical mede-se a partir dela e lê-se curta da espessura.");
     if (vDentro && !v2) avisos.push("Da aba vertical só vejo a face de dentro: a aba horizontal mede-se a partir dela e lê-se curta da espessura.");
     if (!h2 && !v2) avisos.push("Só vejo uma face de cada aba: a espessura fica por medir.");
+    if (!h2 && !v2) avisos.push("Se a peça for um tubo, escolha «Tubo quadrado ou retangular»: visto só por duas faces, parece uma cantoneira.");
     return { linhas: L, familia: "L", ladoAlma: 0, sH: sH, sV: sV, avisos: avisos,
              pontos: h.b.n + v.b.n };
   }
@@ -701,11 +723,259 @@ var Nuvem = (function () {
              h: face("hf", "hd"), v: face("vf", "vd") };
   }
 
+  // --- tubos redondos ------------------------------------------------------------------
+  function resolver(M, b) {          // sistema linear pequeno, com escolha de pivô
+    var n = b.length, A = M.map(function (l, i) { return l.concat(b[i]); }), i, j, k;
+    for (i = 0; i < n; i++) {
+      var p = i;
+      for (j = i + 1; j < n; j++) if (Math.abs(A[j][i]) > Math.abs(A[p][i])) p = j;
+      if (Math.abs(A[p][i]) < 1e-12) return null;
+      var tmp = A[i]; A[i] = A[p]; A[p] = tmp;
+      for (j = 0; j < n; j++) if (j !== i) {
+        var f = A[j][i] / A[i][i];
+        for (k = i; k <= n; k++) A[j][k] -= f * A[i][k];
+      }
+    }
+    return A.map(function (l, i) { return l[n] / l[i]; });
+  }
+
+  // Ajuste do círculo (e do cilindro, com a inclinação do eixo) aos pontos a menos de «meia»
+  // da circunferência; os mais afastados pesam menos.
+  function ajustarCirculo(S, c, meia, comEixo, dentro) {
+    var np = comEixo ? 5 : 3, x = { u: c.u, v: c.v, r: c.r, tu: 0, tv: 0 };
+    for (var volta = 0; volta < 40; volta++) {
+      var M = [], b = new Array(np).fill(0), n = 0, i, j, k;
+      for (j = 0; j < np; j++) M.push(new Array(np).fill(0));
+      for (i = 0; i < S.n; i++) {
+        if (dentro && !dentro(i)) continue;
+        var s = S.s[i] / 100, du = S.u[i] - x.u - x.tu * s, dv = S.v[i] - x.v - x.tv * s;
+        var d = Math.sqrt(du * du + dv * dv), e = d - x.r;
+        if (Math.abs(e) > meia || d < 1e-6) continue;
+        var w = Math.pow(1 - e * e / (meia * meia), 2), a = [du / d, dv / d, 1, du / d * s, dv / d * s];
+        for (j = 0; j < np; j++) { b[j] += w * a[j] * e; for (k = 0; k < np; k++) M[j][k] += w * a[j] * a[k]; }
+        n++;
+      }
+      if (n < 20) return null;
+      var p = resolver(M, b);
+      if (!p || !(Math.abs(p[2]) < 100)) return null;
+      x.u += p[0]; x.v += p[1]; x.r += p[2];
+      if (comEixo) { x.tu += p[3]; x.tv += p[4]; }
+      if (Math.abs(p[0]) + Math.abs(p[1]) + Math.abs(p[2]) < 0.001) break;
+    }
+    return x.r > 5 && x.r < 400 ? x : null;
+  }
+
+  // Pontos sobre a circunferência, ruído e arco visto (graus).
+  function dadosCirculo(S, c) {
+    var setor = new Float64Array(72), n = 0, s = 0, s2 = 0, obl = 0;
+    for (var i = 0; i < S.n; i++) {
+      var du = S.u[i] - c.u, dv = S.v[i] - c.v, d = Math.sqrt(du * du + dv * dv), e = d - c.r;
+      if (Math.abs(e) > 2) continue;
+      // a normal local tem de apontar para o centro: uma parede tangente não conta
+      if ((S.cu[i] * Math.abs(du) + S.cv[i] * Math.abs(dv)) / d < 0.9) continue;
+      setor[Math.floor((Math.atan2(du, dv) / Math.PI + 1) * 36) % 72]++;
+      n++; s += e; s2 += e * e;
+      if (Math.max(S.cu[i], S.cv[i]) < 0.94) obl++;
+    }
+    var lim = Math.max(2, 0.1 * n / 72);
+    return { n: n, ruido: n ? Math.sqrt(Math.max(0, s2 / n - s * s / n / n)) : 0,
+             obliquos: n ? obl / n : 0,     // normais fora das duas direções da secção: só as curvas as têm
+             arco: 5 * setor.filter(function (x) { return x >= lim; }).length };
+  }
+
+  // Círculo com mais pontos: trios ao acaso (sempre a mesma sequência) e depois mínimos quadrados.
+  function procurarCirculo(S) {
+    var semente = 7, passo = Math.max(1, Math.floor(S.n / 2500)), melhor = null, i;
+    function acaso() { semente = (semente * 1103515245 + 12345) % 2147483648; return Math.floor(semente / 2147483648 * S.n); }
+    for (var t = 0; t < 900; t++) {
+      var a = acaso(), b = acaso(), c = acaso();
+      var bx = S.v[b] - S.v[a], by = S.u[b] - S.u[a], cx = S.v[c] - S.v[a], cy = S.u[c] - S.u[a];
+      var d = 2 * (bx * cy - by * cx);
+      if (Math.abs(d) < 50) continue;
+      var x = (cy * (bx * bx + by * by) - by * (cx * cx + cy * cy)) / d;
+      var y = (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) / d, r = Math.sqrt(x * x + y * y);
+      if (r < 8 || r > 330) continue;
+      x += S.v[a]; y += S.u[a];
+      var n = 0;
+      for (i = 0; i < S.n; i += passo) {
+        var dv = S.v[i] - x, du = S.u[i] - y, m = Math.sqrt(du * du + dv * dv);
+        if (Math.abs(m - r) <= 1.5 && S.cu[i] * Math.abs(du) + S.cv[i] * Math.abs(dv) > 0.9 * m) n++;
+      }
+      if (!melhor || n > melhor.n) melhor = { n: n, u: y, v: x, r: r };
+    }
+    if (!melhor) return null;
+    var f = ajustarCirculo(S, melhor, 5);
+    return f && ajustarCirculo(S, f, 2.5);
+  }
+
+  function cilindro(prep) {
+    var base = prep.base;
+    for (var volta = 0; volta < 3; volta++) {
+      var P = projetar(prep.nuvem, base);
+      var S = { u: P.u, v: P.v, s: P.s, n: prep.nuvem.n,
+                cu: componentes(prep.N, prep.nuvem.n, base.u), cv: componentes(prep.N, prep.nuvem.n, base.v) };
+      var c = procurarCirculo(S);
+      c = c && ajustarCirculo(S, c, 3, true);
+      if (!c || Math.abs(c.tu) + Math.abs(c.tv) > 30) return null;
+      base = baseDe(unitario(base.a.map(function (x, i) {
+        return x + c.tu / 100 * base.u[i] + c.tv / 100 * base.v[i];
+      })), base.u);
+      if (Math.abs(c.tu) + Math.abs(c.tv) < 0.02) break;
+    }
+    return base;
+  }
+
+  function proporC(S) {
+    var c = procurarCirculo(S);
+    if (!c) return null;
+    var d = dadosCirculo(S, c), avisos = [];
+    if (d.n < 30) return null;
+    // o diâmetro em três troços da peça: a diferença entre eles diz quanto vale a leitura
+    var s1 = quantil(S.s, 0.34), s2 = quantil(S.s, 0.66);
+    var tr = [[-Infinity, s1], [s1, s2], [s2, Infinity]].map(function (t) {
+      var x = ajustarCirculo(S, c, 2.5, false, function (i) { return S.s[i] >= t[0] && S.s[i] < t[1]; });
+      return x ? 2 * x.r : NaN;
+    }).filter(function (x) { return x > 0; });
+    if (d.arco < 120) avisos.push("Só se veem " + d.arco + "° da circunferência: o diâmetro fica pouco seguro.");
+    if (tr.length === 3) {
+      tr.sort(function (a, b) { return a - b; });
+      if (tr[2] - tr[0] > 3) avisos.push("O diâmetro muda " + (tr[2] - tr[0]).toFixed(1).replace(".", ",") + " mm ao longo da amostra: recorte os pontos soltos ou use outro troço.");
+    }
+    return { linhas: { di: { pos: 2 * c.r, ativa: true, n: d.n, ruido: d.ruido, arco: d.arco, trocos: tr },
+                       ou: { pos: c.u, ativa: true }, ov: { pos: c.v, ativa: true } },
+             familia: "CHS", ladoAlma: 0, avisos: avisos, claro: d.n >= 0.8 * S.n && d.arco >= 80 && d.obliquos >= 0.25 };
+  }
+  function vaziaC(S) {
+    var a = quantil(S.u, 0.02), b = quantil(S.u, 0.98), c = quantil(S.v, 0.02), d = quantil(S.v, 0.98);
+    return { linhas: { di: { pos: Math.max(b - a, d - c), ativa: true }, ou: { pos: (a + b) / 2, ativa: true }, ov: { pos: (c + d) / 2, ativa: true } },
+             familia: "CHS", ladoAlma: 0, avisos: ["Não encontrei uma circunferência: recorte os pontos das peças vizinhas ou ajuste o círculo à mão."] };
+  }
+
+  // Volta a ajustar o círculo a partir das linhas atuais; null se não houver pontos que cheguem.
+  function encostarCirculo(S, L) {
+    var c = { u: L.ou.pos, v: L.ov.pos, r: L.di.pos / 2 };
+    c = ajustarCirculo(S, c, 6);
+    return c && ajustarCirculo(S, c, 2.5);
+  }
+
+  // --- tubos quadrados e retangulares ------------------------------------------------------
+  // Escolhe as paredes que formam um só retângulo: cada uma tem de caber entre as vizinhas
+  // e acabar perto delas. Onde falta uma parede, fica o bordo das vizinhas.
+  function proporR(S) {
+    var H = facesDe(S.u, S.v, S.cu), V = facesDe(S.v, S.u, S.cv);
+    function opcoes(F) {            // uma parede, ou duas opostas
+      var out = [];
+      F.forEach(function (f, i) {
+        out.push([f]);
+        F.forEach(function (o, j) {
+          if (j <= i || Math.abs(f.pos - o.pos) < 15 || Math.abs(f.pos - o.pos) > 420) return;
+          var comum = Math.min(f.b.ate, o.b.ate) - Math.max(f.b.de, o.b.de);
+          if (comum < 0.4 * Math.min(f.b.ate - f.b.de, o.b.ate - o.b.de)) return;
+          out.push(f.pos < o.pos ? [f, o] : [o, f]);
+        });
+      });
+      return out;
+    }
+    // distância do fim da parede f à parede vizinha p: entre −3 e 1/3 do lado (e até 30 mm)
+    function liga(f, p, fim, lado) {
+      var g = fim > 0 ? p.pos - f.b.ate : f.b.de - p.pos;
+      return g >= -3 && g <= Math.min(30, 0.35 * lado) ? g : null;
+    }
+    var melhor = null;
+    opcoes(H).forEach(function (hs) {
+      opcoes(V).forEach(function (vs) {
+        // com uma só parede numa direção, diz-se de que lado está
+        (vs.length === 2 ? [0] : [-1, 1]).forEach(function (lv) {
+          (hs.length === 2 ? [0] : [-1, 1]).forEach(function (lh) {
+            var esq = vs.length === 2 ? vs[0] : lv < 0 ? vs[0] : null, dir = vs.length === 2 ? vs[1] : lv > 0 ? vs[0] : null;
+            var bai = hs.length === 2 ? hs[0] : lh < 0 ? hs[0] : null, cim = hs.length === 2 ? hs[1] : lh > 0 ? hs[0] : null;
+            var x0 = esq ? esq.pos : Math.min.apply(null, hs.map(function (f) { return f.b.de; }));
+            var x1 = dir ? dir.pos : Math.max.apply(null, hs.map(function (f) { return f.b.ate; }));
+            var y0 = bai ? bai.pos : Math.min.apply(null, vs.map(function (f) { return f.b.de; }));
+            var y1 = cim ? cim.pos : Math.max.apply(null, vs.map(function (f) { return f.b.ate; }));
+            var lx = x1 - x0, ly = y1 - y0, folga = 0, cantos = 0, certo = lx >= 15 && ly >= 15 && lx <= 420 && ly <= 420;
+            hs.forEach(function (f) {
+              if (f.b.de < x0 - 3 || f.b.ate > x1 + 3) certo = false;
+              [[esq, -1], [dir, 1]].forEach(function (p) {
+                if (!p[0] || !certo) return;
+                var g = liga(f, p[0], p[1], lx);
+                if (g !== null) { folga += g; cantos++; }
+              });
+            });
+            vs.forEach(function (f) {
+              if (f.b.de < y0 - 3 || f.b.ate > y1 + 3) certo = false;
+              [[bai, -1], [cim, 1]].forEach(function (p) {
+                if (!p[0] || !certo) return;
+                var g = liga(f, p[0], p[1], ly);
+                if (g !== null) { folga += g; cantos++; }
+              });
+            });
+            if (!certo || cantos < hs.length + vs.length) return;
+            var n = 0;
+            hs.concat(vs).forEach(function (f) { n += f.b.n; });
+            if (!melhor || n > melhor.n) {
+              melhor = { n: n, cim: cim, bai: bai, esq: esq, dir: dir, x0: x0, x1: x1, y0: y0, y1: y1,
+                         faces: hs.length + vs.length, folga: folga / cantos };
+            }
+          });
+        });
+      });
+    });
+    if (!melhor) return null;
+    var L = {}, avisos = [], m = melhor, faltam = [];
+    [["c", m.cim, m.y1, "de cima"], ["b", m.bai, m.y0, "de baixo"], ["e", m.esq, m.x0, "da esquerda"], ["d", m.dir, m.x1, "da direita"]].forEach(function (x) {
+      var f = x[1];
+      L["t" + x[0]] = f ? { pos: f.pos, ativa: true, n: f.n, ruido: f.ruido } : { pos: x[2], ativa: false };
+      L["x" + x[0]] = { pos: x[2], ativa: !f };
+      if (!f) faltam.push(x[3]);
+    });
+    if (faltam.length) {
+      avisos.push((faltam.length > 1 ? "Não se veem as faces " : "Não se vê a face ") + faltam.join(" e ") +
+        ": aí mede-se até ao bordo da parede vizinha, e a leitura é um mínimo.");
+    }
+    var md = medirR(L), ex = md.filter(function (x) { return x.chave === "dmaior"; })[0],
+        mi = md.filter(function (x) { return x.chave === "dmenorm"; })[0];
+    if (ex && mi && ex.valor - mi.valor < 20) {
+      avisos.push("Se o tubo não for quadrado, o lado medido até ao bordo pode ser afinal o maior.");
+    }
+    if (md.length === 2 && /m$/.test(md[1].chave) && md[1].valor < 0.8 * md[0].valor) {
+      avisos.push("Os dois lados leem-se muito diferentes: se o mais curto estiver em parte tapado, desative o seu bordo.");
+    }
+    // as quatro paredes, todas bem vistas e com os cantos arredondados: não é outra coisa
+    var fs = [m.cim, m.bai, m.esq, m.dir].filter(Boolean), maisN = Math.max.apply(null, fs.map(function (f) { return f.b.n; }));
+    return { linhas: L, familia: "RET", ladoAlma: 0, avisos: avisos,
+             claro: fs.length === 4 && m.n >= 0.4 * S.n && m.folga > 2.5 && fs.every(function (f, i) {
+               return f.b.n >= 0.2 * maisN && f.b.ate - f.b.de >= 0.6 * (i < 2 ? m.x1 - m.x0 : m.y1 - m.y0);
+             }) };
+  }
+  function vaziaR(S) {
+    var p = { c: quantil(S.u, 0.98), b: quantil(S.u, 0.02), e: quantil(S.v, 0.02), d: quantil(S.v, 0.98) }, L = {};
+    ["c", "b", "e", "d"].forEach(function (k) {
+      L["t" + k] = { pos: p[k], ativa: true }; L["x" + k] = { pos: p[k], ativa: false };
+    });
+    return { linhas: L, familia: "RET", ladoAlma: 0,
+             avisos: ["Não encontrei paredes que formem um retângulo: recorte os pontos das peças vizinhas ou ponha as linhas à mão."] };
+  }
+
+  // Lado do tubo em cada direção: { valor, exato (entre duas faces), de, ate } ou null.
+  function ladoR(L, menos, mais) {
+    var a = L["t" + menos].ativa ? "t" : L["x" + menos].ativa ? "x" : "", b = L["t" + mais].ativa ? "t" : L["x" + mais].ativa ? "x" : "";
+    if (!a || !b) return null;
+    var de = L[a + menos].pos, ate = L[b + mais].pos;
+    return { valor: ate - de, exato: a === "t" && b === "t", de: de, ate: ate };
+  }
+  function medirR(L) {
+    var l = [ladoR(L, "b", "c"), ladoR(L, "e", "d")].filter(Boolean).sort(function (a, b) { return b.valor - a.valor; });
+    return l.map(function (x, i) { return { chave: (i ? "dmenor" : "dmaior") + (x.exato ? "" : "m"), valor: x.valor }; });
+  }
+
   // --- medições a partir das linhas ---------------------------------------------
   // Devolve só medições independentes (com h e tf, h − tf não acrescenta nada).
   function medir(L, familia) {
     var out = [];
     if (familia === "L") return medirL(L);
+    if (familia === "RET") return medirR(L);
+    if (familia === "CHS") return L.di.ativa ? [{ chave: "dmaior", valor: L.di.pos }] : [];
     function dist(a, b) { return L[a].ativa && L[b].ativa ? L[a].pos - L[b].pos : null; }
     function media(x, y) { return x === null ? y : y === null ? x : (x + y) / 2; }
     var h = dist("cf", "bf"), m = media(dist("cf", "bd"), dist("cd", "bf")), i = dist("cd", "bd");
@@ -724,7 +994,7 @@ var Nuvem = (function () {
   // Hipóteses a experimentar quando nenhum perfil cabe: nos banzos de que só se vê uma
   // face, trocar a de fora pela de dentro. Devolve [{ trocas: ["cf", …], linhas }].
   function hipoteses(L, familia) {
-    if (familia === "L") return [];
+    if (familia !== "IH" && familia !== "U") return [];
     var sos = [["cf", "cd"], ["bf", "bd"]].filter(function (p) { return L[p[0]].ativa !== L[p[1]].ativa; })
       .map(function (p) { return L[p[0]].ativa ? p : [p[1], p[0]]; });
     var grupos = sos.map(function (p) { return [p]; });
@@ -751,7 +1021,7 @@ var Nuvem = (function () {
     return out;
   }
 
-  // --- contorno de um perfil I, H, U ou L ---------------------------------------------
+  // --- contorno de um perfil I, H, U, L ou tubo (CHS: d.d; RET: d.bv segundo v, d.hu segundo u, raio d.r) ---------------------------------------------
   // Pontos [v, u] com origem: u = 0 a meia altura; v = 0 no eixo da alma (I, H) ou na
   // face de fora da alma (U, com as abas para v positivo). No L, a origem é o canto de
   // fora, com a aba d.ah segundo v e a aba d.av segundo u.
@@ -780,6 +1050,15 @@ var Nuvem = (function () {
       p.push([d.t, d.av], [0, d.av]);
       return p;
     }
+    if (familia === "CHS") {
+      for (k = 0; k < 72; k++) p.push([d.d / 2 * Math.cos(k * Math.PI / 36), d.d / 2 * Math.sin(k * Math.PI / 36)]);
+      return p;
+    }
+    if (familia === "RET") {
+      var x = d.bv / 2 - r, y = d.hu / 2 - r;
+      arco(x, y, 0, 90); arco(-x, y, 90, 180); arco(-x, -y, 180, 270); arco(x, -y, 270, 360);
+      return p;
+    }
     var inc = d.inc || 0;
     function esp(x) { return d.tf + (d.b / 2 - x) * inc; }
     p.push([0, h], [d.b, h], [d.b, h - esp(d.b)]);
@@ -793,7 +1072,8 @@ var Nuvem = (function () {
   return {
     preparar: preparar, seccao: seccao, propor: propor, medir: medir, contorno: contorno,
     recortar: recortar, ladosL: ladosL, hipoteses: hipoteses,
-    LINHAS: LINHAS, LINHAS_L: LINHAS_L,
+    LINHAS: LINHAS, LINHAS_L: LINHAS_L, LINHAS_C: LINHAS_C, LINHAS_R: LINHAS_R,
+    encostarCirculo: encostarCirculo, dadosCirculo: dadosCirculo, ladoR: ladoR,
     lerLAS: lerLAS, proprios: proprios, mediana: mediana, quantil: quantil,
     normais: normais, eixoPelasNormais: eixoPelasNormais, melhorRotacao: melhorRotacao,
     projetar: projetar, componentes: componentes, densidade: densidade,

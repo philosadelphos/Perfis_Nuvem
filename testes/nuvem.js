@@ -9,10 +9,11 @@ const vm = require("vm");
 const raiz = path.join(__dirname, "..");
 const ctx = { module: undefined };
 vm.createContext(ctx);
-for (const f of ["perfis.js", "perfis-u.js", "perfis-lt.js", "perfis-tubulares.js", "identificar.js", "nuvem.js"]) {
+for (const f of ["perfis.js", "perfis-u.js", "perfis-lt.js", "perfis-tubulares.js", "seccao.js", "identificar.js"]) {
   vm.runInContext(fs.readFileSync(path.join(raiz, "js", f), "utf8"), ctx, { filename: f });
 }
-const Identificar = ctx.Identificar, Nuvem = ctx.Nuvem;
+// fora do contexto isolado, onde os cálculos correm dezenas de vezes mais devagar
+const Identificar = ctx.Identificar, Nuvem = require(path.join(raiz, "js", "nuvem.js"));
 
 let falhas = 0;
 function ok(cond, nome) {
@@ -64,10 +65,11 @@ function analisar(buf) {
 // a mesma sequência da página: se sair cantoneira, refaz-se com a orientação própria
 function analisarPrep(prep, forcada) {
   let S = Nuvem.seccao(prep, {}, forcada), r = Nuvem.propor(S, forcada);
-  if (!forcada && r.familia === "L") { S = Nuvem.seccao(prep, {}, "L"); r = Nuvem.propor(S, "L"); }
+  if (!forcada && ["L", "CHS", "RET"].includes(r.familia)) { S = Nuvem.seccao(prep, {}, r.familia); r = Nuvem.propor(S, r.familia); }
   const med = Nuvem.medir(r.linhas, r.familia), m = {};
   med.forEach(x => { m[x.chave] = x.valor; });
-  return { prep, S, r, m, L: r.linhas, id: Identificar.identificar(r.familia, med) };
+  return { prep, S, r, m, L: r.linhas, id: /CHS|RET/.test(r.familia) ? Identificar.identificar("TUBO", med, undefined, r.familia)
+    : Identificar.identificar(r.familia, med) };
 }
 function erroDe(f) { try { f(); return ""; } catch (e) { return e.message; } }
 
@@ -139,6 +141,40 @@ ok(r.r.familia === "L" && perto(r.m.amaior, 80, 2) && perto(r.m.amenor, 80, 2) &
   "depois do recorte: abas 80 e t 8 (" + lido(r) + ")");
 ok(/poucos pontos/.test(erroDe(() => Nuvem.recortar(todo, sc, 0, 1, 0, 1))), "recorte quase vazio recusado");
 
+// --- tubos ---------------------------------------------------------------------------------
+console.log("Tubos");
+// arco de circunferência em troços de 5°, [u, v] a partir do centro
+function arco(uc, vc, raio, de, ate, n) {
+  const out = [], r = Math.PI / 180;
+  for (let g = de; g < ate; g += 5) out.push([uc + raio * Math.sin(g * r), vc + raio * Math.cos(g * r),
+    uc + raio * Math.sin((g + 5) * r), vc + raio * Math.cos((g + 5) * r), n]);
+  return out;
+}
+r = analisar(las(amostra(arco(0, 0, 84.15, 0, 200, 60), 200, 35, 70, 0)));
+ok(r.r.familia === "CHS" && perto(r.m.dmaior, 168.3, 0.7), "CHS 168,3 visto em 200°, a 35° (D " + (r.m.dmaior || 0).toFixed(1) + ")");
+ok(perto(r.S.inclinacao, 35, 0.3), "inclinação 35° (lida " + r.S.inclinacao.toFixed(2) + ")");
+ok(r.L.di.arco >= 180 && r.L.di.arco <= 215, "arco visto " + r.L.di.arco + "°");
+ok(r.id.compativeis[0].des === "CHS 168,3", "CHS 168,3 em primeiro");
+r = analisar(las(amostra(arco(0, 0, 70, 0, 100, 60), 200, 0, 10, 0)));
+ok(r.r.familia === "CHS" && r.r.avisos.some(a => /circunferência/.test(a)), "com 100° de arco, avisa que o diâmetro é pouco seguro");
+// à mão: um círculo largado perto volta a encostar
+let LC = { ou: { pos: r.L.ou.pos + 2 }, ov: { pos: r.L.ov.pos - 2 }, di: { pos: r.L.di.pos + 3 } };
+let cc = Nuvem.encostarCirculo(r.S, LC);
+ok(cc && perto(2 * cc.r, r.L.di.pos, 0.5), "largado a 3 mm, o círculo volta ao sítio");
+// SHS 100 com cantos de raio 10
+const cantos = (m, raio, quais) => [].concat(...quais.map(q => arco((m - raio) * (q < 2 ? 1 : -1), (m - raio) * (q === 0 || q === 3 ? 1 : -1), raio, q * 90, q * 90 + 90, 12)));
+r = analisar(las(amostra([[50, -40, 50, 40, 500], [-50, -40, -50, 40, 500], [-40, 50, 40, 50, 500], [-40, -50, 40, -50, 500]]
+  .concat(cantos(50, 10, [0, 1, 2, 3])), 200, 90, 0, 12)));
+ok(r.r.familia === "RET" && perto(r.m.dmaior, 100, 0.6) && perto(r.m.dmenor, 100, 0.6), "SHS 100 visto dos quatro lados (" + lido(r) + ")");
+ok(r.id.compativeis[0].des === "SHS 100×100", "SHS 100×100 em primeiro");
+// só duas paredes: reconhece-se à mão, e as leituras são mínimos
+const doisLados = las(amostra([[50, -40, 50, 40, 600], [-40, 50, 40, 50, 600]].concat(cantos(50, 10, [0])), 200, 0, 0, 0));
+r = analisar(doisLados);
+ok(r.r.familia === "L" && r.r.avisos.some(a => /tubo/.test(a)), "só com duas paredes parece uma cantoneira: a página lembra o tubo");
+r = analisarPrep(Nuvem.preparar(Nuvem.lerLAS(doisLados)), "RET");
+ok(r.m.dmaiorm > 85 && r.m.dmaiorm <= 101 && r.m.dmenorm > 85, "como tubo, duas leituras mínimas (" + lido(r) + ")");
+ok(r.id.compativeis.some(c => c.des === "SHS 100×100"), "SHS 100×100 compatível");
+
 // --- medições e contorno ------------------------------------------------------------------
 console.log("Medições e contorno");
 const L = {};
@@ -181,6 +217,15 @@ if (ha.length) {
     const b = fs.readFileSync(path.join(pasta, f));
     const r = analisar(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
     ok(esperadas[f](r), f + ": " + Object.keys(r.m).map(k => k + " " + r.m[k].toFixed(1)).join(", "));
+  });
+  // tubos redondos de 139,7 e 168,3 mm: [filtro, diâmetro, folga]
+  [[/^CHS139/, 139.7, 5], [/^CHS168/, 168.3, 2]].forEach(x => {
+    const dir = path.join(pasta, "extraidas");
+    if (!fs.existsSync(dir)) return;
+    fs.readdirSync(dir).filter(f => x[0].test(f)).forEach(f => {
+      const b = fs.readFileSync(path.join(dir, f)), r = analisar(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+      ok(r.r.familia === "CHS" && perto(r.m.dmaior, x[1], x[2]), f + ": " + r.r.familia + " " + lido(r) + ", arco " + (r.L.di || {}).arco + "°");
+    });
   });
   // extraídas de peças com perfil já decidido: [filtro, família, aba maior entre, perfil]
   const extra = path.join(pasta, "extraidas");

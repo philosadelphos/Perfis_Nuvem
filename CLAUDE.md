@@ -15,7 +15,7 @@ mensagens de commit.
 - Depois de qualquer alteração: `node testes/identificar.js` e `node testes/nuvem.js` (têm de
   acabar em «Tudo bem»). Os testes usam os casos reais das duas obras de calibração: não os
   enfraquecer para fazer passar código.
-- Catálogos (`js/perfis*.js`) são **cópias** do Steel_Frames (`src/js/`): não editar à mão;
+- Catálogos (`js/perfis*.js`) e `js/seccao.js` (propriedades das secções) são **cópias** do Steel_Frames (`src/js/`): não editar à mão;
   para atualizar, copiar de novo de lá e correr os testes.
 - A lógica vive em `js/identificar.js` (sem DOM, exporta `Identificar` e funciona em node);
   `js/app.js` só faz interface. Manter esta separação. O mesmo no ajuste: `js/nuvem.js`
@@ -52,8 +52,14 @@ mensagens de commit.
   https://philosadelphos.github.io/Perfis_Nuvem/. A página mantém o `noindex` e continua a
   não guardar nem enviar dados (as medições ficam no browser de quem a usa). Não acrescentar
   rastreadores nem fontes externas: funciona offline via `file://`.
-- O ajuste sobre a nuvem trata I/H, U e cantoneiras (17/12/2026); cada grupo tem as suas linhas
-  (`LINHAS` e `LINHAS_L`). A seguir, por esta ordem: tubos, T, cantoneiras duplas.
+- O ajuste sobre a nuvem trata I/H, U, cantoneiras e tubos (17/12/2026); cada grupo tem as suas
+  linhas (`LINHAS`, `LINHAS_L`, `LINHAS_C`, `LINHAS_R`). A seguir: T, cantoneiras duplas.
+- **Tubos**: só os redondos se reconhecem sozinhos (≥ 80 % dos pontos no círculo: nas amostras reais
+  os tubos dão 89 a 98 % e as outras peças até 73 %). Um tubo quadrado visto por duas ou três faces
+  é igual a uma cantoneira ou a um U: a página avisa, não adivinha. Sem espessura medida, cada
+  tamanho aparece uma só vez, com a gama de espessuras.
+- **Área na tabela** (pedido do Pedro): vem de `js/seccao.js`, cópia do Steel_Frames. Não se comparam
+  áreas de tubos sem a espessura medida. A área ordena a tração, não a encurvadura: a nota fica.
 - **Cantoneira, face de fora ou de dentro**: com as duas faces numa aba, a face única da outra é de
   fora se passar por cima da espessura até ao canto, e de dentro se parar antes, na concordância.
 - Uma amostra com banzo ou chapa encostados à cantoneira não se separa sozinha: é para isso que

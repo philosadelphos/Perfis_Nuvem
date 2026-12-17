@@ -30,17 +30,34 @@
     hf: ["Aba horizontal, face de fora", "fora"], hd: ["Aba horizontal, face de dentro", "dentro"],
     ph: ["Aba horizontal, ponta", "bordo"],
     vf: ["Aba vertical, face de fora", "fora"], vd: ["Aba vertical, face de dentro", "dentro"],
-    pv: ["Aba vertical, ponta", "bordo"]
+    pv: ["Aba vertical, ponta", "bordo"],
+    di: ["Diâmetro", "fora"], ou: ["Centro, em altura", "centro"], ov: ["Centro, para o lado", "centro"],
+    tc: ["Face de cima", "fora"], xc: ["Em cima, só o bordo", "bordo"],
+    tb: ["Face de baixo", "fora"], xb: ["Em baixo, só o bordo", "bordo"],
+    te: ["Face da esquerda", "fora"], xe: ["À esquerda, só o bordo", "bordo"],
+    td: ["Face da direita", "fora"], xd: ["À direita, só o bordo", "bordo"]
   };
   var CURTOS = { fora: "fora", dentro: "dentro", bordo: "bordo", alma: "alma" };
-  var OUTRA = { cf: "cd", cd: "cf", bf: "bd", bd: "bf", hf: "hd", hd: "hf", vf: "vd", vd: "vf" };
+  var OUTRA = { cf: "cd", cd: "cf", bf: "bd", bd: "bf", hf: "hd", hd: "hf", vf: "vd", vd: "vf",
+                tc: "xc", xc: "tc", tb: "xb", xb: "tb", te: "xe", xe: "te", td: "xd", xd: "td" };
   var VISTAS = {
     L: [["tudo", "Secção toda"], ["hor", "Aba horizontal"], ["ver", "Aba vertical"]],
+    CHS: [["tudo", "Secção toda"]],
+    RET: [["tudo", "Secção toda"], ["tcima", "Em cima"], ["tbaixo", "Em baixo"], ["tesq", "À esquerda"], ["tdir", "À direita"]],
     outras: [["tudo", "Secção toda"], ["cima", "Banzo de cima"], ["baixo", "Banzo de baixo"], ["alma", "Alma"]]
   };
-  function horizontal(k) { return /^(cf|cd|bf|bd|hf|hd|pv)$/.test(k); }
-  function eBordo(k) { return NOMES[k][1] === "bordo"; }
-  function linhasDe() { return familia === "L" ? Nuvem.LINHAS_L : Nuvem.LINHAS; }
+  function horizontal(k) { return /^(cf|cd|bf|bd|hf|hd|pv|ou|tc|xc|tb|xb)$/.test(k); }
+  function eBordo(k) { return NOMES[k][1] === "bordo" || NOMES[k][1] === "centro"; }
+  function linhasDe() {
+    return { L: Nuvem.LINHAS_L, CHS: Nuvem.LINHAS_C, RET: Nuvem.LINHAS_R }[familia] || Nuvem.LINHAS;
+  }
+  // I, H e U partilham as linhas; as outras famílias têm as suas
+  function grupo(f) { return f === "IH" || f === "U" ? "outras" : f; }
+  // na identificação, os tubos são uma só família, com duas formas
+  function identificar(med) {
+    var tubo = familia === "CHS" || familia === "RET";
+    return Identificar.identificar(tubo ? "TUBO" : familia, med, afinacao(), tubo ? familia : undefined);
+  }
 
   var prep = null, prepTodo = null, forcada = null, aRecortar = false, S = null, L = null, familia = "IH", ladoAlma = 0, avisos = [];
   var acerto = { trocar: false, graus: 0 }, escolhida = null, perfil = null;
@@ -81,9 +98,9 @@
   function recalcular() {
     S = Nuvem.seccao(prep, acerto, forcada);
     var r = Nuvem.propor(S, forcada);
-    if (!forcada && r.familia === "L") {       // a cantoneira tem orientação própria
-      S = Nuvem.seccao(prep, acerto, "L");
-      r = Nuvem.propor(S, "L");
+    if (!forcada && grupo(r.familia) !== "outras") {   // cantoneiras e tubos têm orientação própria
+      S = Nuvem.seccao(prep, acerto, r.familia);
+      r = Nuvem.propor(S, r.familia);
     }
     var antes = familia;
     L = r.linhas; familia = forcada || r.familia; ladoAlma = r.ladoAlma; avisos = r.avisos;
@@ -112,11 +129,20 @@
   function mundoV(x) { return vista.v + (x - area().w / 2) / vista.esc; }
   function mundoU(y) { return vista.u - (y - area().h / 2) / vista.esc; }
 
+  // posição da face de um tubo, ou do bordo quando ela não se vê
+  function ladoT(k) { return (L["t" + k].ativa || !L["x" + k].ativa ? L["t" + k] : L["x" + k]).pos; }
   function limites() {
     if (familia === "L") {
       var u = [L.hf.pos, L.hd.pos, L.pv.pos], v = [L.vf.pos, L.vd.pos, L.ph.pos];
       return { cima: Math.max.apply(null, u), baixo: Math.min.apply(null, u),
                esq: Math.min.apply(null, v), dir: Math.max.apply(null, v) };
+    }
+    if (familia === "CHS") {
+      var r = L.di.pos / 2;
+      return { cima: L.ou.pos + r, baixo: L.ou.pos - r, esq: L.ov.pos - r, dir: L.ov.pos + r };
+    }
+    if (familia === "RET") {
+      return { cima: ladoT("c"), baixo: ladoT("b"), esq: ladoT("e"), dir: ladoT("d") };
     }
     return { cima: Math.max(L.cf.pos, L.cd.pos), baixo: Math.min(L.bf.pos, L.bd.pos),
              esq: Math.min(L.e.pos, L.a1.pos), dir: Math.max(L.d.pos, L.a2.pos) };
@@ -130,9 +156,13 @@
     if (nome === "alma") { cv = (L.a1.pos + L.a2.pos) / 2; jv = 50; ju = 0; }
     if (nome === "hor") { cu = (L.hf.pos + L.hd.pos) / 2; ju = 30; jv = 0; }
     if (nome === "ver") { cv = (L.vf.pos + L.vd.pos) / 2; jv = 45; ju = 0; }
-    var gv = $("#vistas"), lista = VISTAS[familia === "L" ? "L" : "outras"];
-    if (gv.dataset.de !== lista[1][0]) {
-      gv.dataset.de = lista[1][0];
+    if (nome === "tcima") { cu = ladoT("c"); ju = 30; jv = 0; }
+    if (nome === "tbaixo") { cu = ladoT("b"); ju = 30; jv = 0; }
+    if (nome === "tesq") { cv = ladoT("e"); jv = 45; ju = 0; }
+    if (nome === "tdir") { cv = ladoT("d"); jv = 45; ju = 0; }
+    var gv = $("#vistas"), lista = VISTAS[grupo(familia)];
+    if (gv.dataset.de !== grupo(familia)) {
+      gv.dataset.de = grupo(familia);
       gv.innerHTML = lista.map(function (x) { return '<button type="button" data-vista="' + x[0] + '">' + x[1] + "</button>"; }).join("");
     }
     nomeVista = nome;
@@ -144,7 +174,7 @@
 
   // --- desenho -----------------------------------------------------------------------
   function cor(nome) { return getComputedStyle(document.documentElement).getPropertyValue(nome).trim(); }
-  var CORES = { fora: "--etq-exterior", dentro: "--etq-interior", bordo: "--etq-minorante", alma: "--etq-espessura" };
+  var CORES = { fora: "--etq-exterior", dentro: "--etq-interior", bordo: "--etq-minorante", alma: "--etq-espessura", centro: "--etq-minorante" };
 
   function desenhar() {
     if (!S || !tela.clientWidth) return;
@@ -167,9 +197,24 @@
     desenharPerfil();
     g.restore();
     histogramas(a, W, H);
-    linhasDe().forEach(function (k) { if (L[k].ativa) desenharLinha(k, a, W, H); });
+    if (familia === "CHS") desenharCirculo(a);
+    else linhasDe().forEach(function (k) { if (L[k].ativa) desenharLinha(k, a, W, H); });
     if (arrasto && arrasto.rec && arrasto.mexeu) desenharRecorte();
     escala(a);
+  }
+
+  // O círculo arrasta-se pela linha (diâmetro) ou pela cruz (centro).
+  function desenharCirculo(a) {
+    var x = px(L.ov.pos), y = py(L.ou.pos), r = L.di.pos / 2 * vista.esc;
+    if (!(r > 0)) return;
+    g.save();
+    g.beginPath(); g.rect(0, 0, a.w, a.h); g.clip();
+    g.strokeStyle = cor("--etq-exterior"); g.lineWidth = escolhida === "di" ? 2.5 : 1.25;
+    g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.stroke();
+    var c = escolhida === "ou" || escolhida === "ov" || escolhida === "centro";
+    g.strokeStyle = cor("--etq-minorante"); g.lineWidth = c ? 2.5 : 1.5;
+    g.beginPath(); g.moveTo(x - 9, y); g.lineTo(x + 9, y); g.moveTo(x, y - 9); g.lineTo(x, y + 9); g.stroke();
+    g.restore();
   }
 
   function desenharLinha(k, a, W, H) {
@@ -182,7 +227,7 @@
     g.stroke();
     g.font = "12px 'Segoe UI', system-ui, sans-serif";
     // a etiqueta fica do lado de fora da espessura, para as duas faces não se taparem
-    var mais = k === "cf" || k === "bd" || k === "d" || k === "a2";
+    var mais = k === "cf" || k === "bd" || k === "d" || k === "a2" || /^[tx][cd]$/.test(k);
     if (familia === "L") {
       var l = Nuvem.ladosL(L);
       mais = { hf: -l.sV, hd: l.sV, pv: l.sV, vf: -l.sH, vd: l.sH, ph: l.sH }[k] > 0;
@@ -259,9 +304,36 @@
     g.globalAlpha = 1; g.strokeStyle = cor("--realce"); g.lineWidth = 1.5; g.stroke();
   }
 
+  function tracar(pts, cv, cu, pinta) {
+    g.beginPath();
+    pts.forEach(function (p, i) {
+      var x = px(cv + p[0]), y = py(cu + p[1]);
+      if (i) g.lineTo(x, y); else g.moveTo(x, y);
+    });
+    g.closePath();
+    if (pinta) { g.fillStyle = cor("--realce"); g.globalAlpha = 0.1; g.fill(); g.globalAlpha = 1; }
+    g.strokeStyle = cor("--realce"); g.lineWidth = 1.5; g.stroke();
+  }
+
+  // Tubos: só o contorno de fora, porque a espessura quase nunca se vê. Encosta às faces vistas.
+  function desenharTubo() {
+    var d = perfil.dims;
+    if (familia === "CHS") { tracar(Nuvem.contorno("CHS", { d: d.dmaior }), L.ov.pos, L.ou.pos, true); return; }
+    var alto = Nuvem.ladoR(L, "b", "c"), largo = Nuvem.ladoR(L, "e", "d");
+    var empe = !largo || (alto && alto.valor >= largo.valor), hu = empe ? d.dmaior : d.dmenor, bv = empe ? d.dmenor : d.dmaior;
+    function centro(menos, mais, lado) {
+      var a = L["t" + menos].ativa, b = L["t" + mais].ativa;
+      if (a && !b) return L["t" + menos].pos + lado / 2;
+      if (b && !a) return L["t" + mais].pos - lado / 2;
+      return (ladoT(menos) + ladoT(mais)) / 2;
+    }
+    tracar(Nuvem.contorno("RET", { bv: bv, hu: hu, r: Seccao.raiosTubo(d.t)[0] }), centro("e", "d", bv), centro("b", "c", hu), true);
+  }
+
   function desenharPerfil() {
     if (!perfil) return;
     if (familia === "L") { desenharL(); return; }
+    if (familia === "CHS" || familia === "RET") { desenharTubo(); return; }
     var d = perfil.dims, dd = desvioDentro(), cu, cv, lado = 1;
     if (L.cf.ativa && L.bf.ativa) cu = (L.cf.pos + L.bf.pos) / 2;
     else if (L.cf.ativa) cu = L.cf.pos - d.h / 2;
@@ -308,6 +380,11 @@
     return out;
   }
   function contar(k) {
+    if (familia === "CHS") {
+      var c = Nuvem.dadosCirculo(S, { u: L.ou.pos, v: L.ov.pos, r: L.di.pos / 2 });
+      L.di.n = c.n; L.di.ruido = c.ruido; L.di.arco = c.arco; L.di.trocos = null;
+      return;
+    }
     var q = pontosDe(k).filter(function (x) { return Math.abs(x - L[k].pos) <= 2; });
     L[k].n = q.length;
     var m = q.reduce(function (a, b) { return a + b; }, 0) / (q.length || 1);
@@ -321,13 +398,25 @@
     if (p) L[k].pos = p.pos;
   }
   function mudar(k, pos, comEncosto) {
-    L[k].pos = pos;
+    if (k !== "centro") L[k].pos = pos;
+    if (familia === "CHS") {
+      if (comEncosto && $("#encostar").checked) {
+        var c = Nuvem.encostarCirculo(S, L);
+        if (c) { L.ou.pos = c.u; L.ov.pos = c.v; L.di.pos = 2 * c.r; }
+      }
+      contar("di"); atualizar();
+      return;
+    }
     if (comEncosto && $("#encostar").checked) encostar(k);
     if (!eBordo(k)) contar(k);
     atualizar();
   }
 
   function linhaEm(x, y) {
+    if (familia === "CHS") {
+      var dc = Math.hypot(x - px(L.ov.pos), y - py(L.ou.pos));
+      return dc < 14 ? "centro" : Math.abs(dc - L.di.pos / 2 * vista.esc) < 9 ? "di" : null;
+    }
     var melhor = null, dist = 9, a = area();
     linhasDe().forEach(function (k) {
       if (!L[k].ativa) return;
@@ -347,7 +436,8 @@
     tela.setPointerCapture(e.pointerId);
     if (aRecortar) { arrasto = { rec: true, x: p[0], y: p[1], x2: p[0], y2: p[1], mexeu: false }; return; }
     arrasto = { k: k, x: p[0], y: p[1], v: vista.v, u: vista.u, mexeu: false };
-    if (k) { arrasto.folga = L[k].pos - (horizontal(k) ? mundoU(p[1]) : mundoV(p[0])); escolhida = k; atualizar(); }
+    if (k && familia === "CHS") { arrasto.ou = L.ou.pos; arrasto.ov = L.ov.pos; escolhida = k; atualizar(); }
+    else if (k) { arrasto.folga = L[k].pos - (horizontal(k) ? mundoU(p[1]) : mundoV(p[0])); escolhida = k; atualizar(); }
   });
   tela.addEventListener("pointermove", function (e) {
     if (!S) return;
@@ -355,13 +445,20 @@
     if (!arrasto) {
       if (aRecortar) return;
       var k = linhaEm(p[0], p[1]);
-      tela.style.cursor = k ? (horizontal(k) ? "ns-resize" : "ew-resize") : "grab";
+      tela.style.cursor = k === "centro" ? "move" : k === "di" ? "pointer" : k ? (horizontal(k) ? "ns-resize" : "ew-resize") : "grab";
       return;
     }
     if (Math.abs(p[0] - arrasto.x) + Math.abs(p[1] - arrasto.y) > 2) arrasto.mexeu = true;
     if (!arrasto.mexeu) return;
     if (arrasto.rec) { arrasto.x2 = p[0]; arrasto.y2 = p[1]; desenhar(); return; }
-    if (arrasto.k) {
+    if (arrasto.k === "centro") {
+      L.ov.pos = arrasto.ov + (p[0] - arrasto.x) / vista.esc;
+      L.ou.pos = arrasto.ou - (p[1] - arrasto.y) / vista.esc;
+      atualizar();
+    } else if (arrasto.k === "di") {
+      L.di.pos = 2 * Math.hypot(mundoV(p[0]) - L.ov.pos, mundoU(p[1]) - L.ou.pos);
+      atualizar();
+    } else if (arrasto.k) {
       L[arrasto.k].pos = (horizontal(arrasto.k) ? mundoU(p[1]) : mundoV(p[0])) + arrasto.folga;
       atualizar();
     } else {
@@ -398,7 +495,7 @@
       if (r.mexeu) recortar(r); else desenhar();
       return;
     }
-    if (arrasto && arrasto.k && arrasto.mexeu) mudar(arrasto.k, L[arrasto.k].pos, true);
+    if (arrasto && arrasto.k && arrasto.mexeu) mudar(arrasto.k, arrasto.k === "centro" ? 0 : L[arrasto.k].pos, true);
     arrasto = null;
   }
   tela.addEventListener("pointerup", largar);
@@ -414,6 +511,14 @@
   tela.addEventListener("keydown", function (e) {
     if (!S || !escolhida) return;
     var passo = e.shiftKey ? 1 : 0.1;
+    if (familia === "CHS") {          // a cruz anda nas duas direções; o diâmetro cresce para cima e para a direita
+      var s = { ArrowUp: ["ou", 1], ArrowDown: ["ou", -1], ArrowRight: ["ov", 1], ArrowLeft: ["ov", -1] }[e.key];
+      if (!s) return;
+      e.preventDefault();
+      var q = escolhida === "di" ? "di" : s[0];
+      mudar(q, L[q].pos + s[1] * passo, false);
+      return;
+    }
     var d = horizontal(escolhida) ? { ArrowUp: 1, ArrowDown: -1 }[e.key] : { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!d) return;
     e.preventDefault();
@@ -429,11 +534,14 @@
       l.dataset.k = k;
       l.innerHTML = '<input type="checkbox" class="ativa" aria-label="usar: ' + NOMES[k][0] + '">' +
         '<span class="nome cor-' + NOMES[k][1] + '"><button type="button">' + NOMES[k][0] + "</button></span>" +
-        (OUTRA[k] ? '<button type="button" class="troca">passar a ' + (NOMES[k][1] === "fora" ? "dentro" : "fora") + "</button>" : "<span></span>") +
+        (OUTRA[k] ? '<button type="button" class="troca">passar a ' + (/^t/.test(k) ? "bordo" : /^x/.test(k) ? "face" : NOMES[k][1] === "fora" ? "dentro" : "fora") + "</button>" : "<span></span>") +
         '<input type="text" inputmode="decimal" class="pos" aria-label="posição em mm: ' + NOMES[k][0] + '">' +
         '<span class="dados"></span>';
+      if (NOMES[k][1] === "centro") l.querySelector(".ativa").style.visibility = "hidden";
       l.querySelector(".ativa").addEventListener("change", function (e) {
         L[k].ativa = e.target.checked;
+        // num tubo, de cada lado conta a face ou o bordo, não os dois
+        if (familia === "RET" && e.target.checked) L[OUTRA[k]].ativa = false;
         if (e.target.checked) { escolhida = k; if (!eBordo(k)) contar(k); }
         atualizar();
       });
@@ -469,13 +577,18 @@
       if (t) t.style.visibility = x.ativa && !L[OUTRA[k]].ativa ? "visible" : "hidden";
       var d = l.querySelector(".dados");
       d.textContent = !x.ativa || x.n === undefined || eBordo(k) ? "" :
-        x.n + " pontos a ± 2 mm, ruído " + fmt(x.ruido) + " mm" + (x.n < 30 ? " — poucos pontos" : "");
+        x.n + " pontos a ± 2 mm, ruído " + fmt(x.ruido) + " mm" + (x.n < 30 ? " — poucos pontos" : "") +
+        (x.arco ? "; arco visto: " + x.arco + "°" : "") +
+        (x.trocos && x.trocos.length === 3 ? "; em três troços da peça: " + x.trocos.map(function (t) { return fmt(t); }).join(" | ") + " mm" : "");
     });
   }
 
   var ROTULOS = { h: "h, altura total", hmtf: "h − tf", hm2tf: "h − 2·tf", b: "b, largura (é um mínimo)",
                   tff: "tf, entre faces (lê-se por defeito)", tw: "tw, alma",
-                  amaior: "aba maior (é um mínimo)", amenor: "aba menor (é um mínimo)", t: "t, espessura" };
+                  amaior: "aba maior (é um mínimo)", amenor: "aba menor (é um mínimo)", t: "t, espessura",
+                  dmaior: "lado maior, entre faces", dmenor: "lado menor, entre faces",
+                  dmaiorm: "lado maior, até ao bordo (é um mínimo)", dmenorm: "lado menor, até ao bordo (é um mínimo)" };
+  function rotulo(ch) { return familia === "CHS" && ch === "dmaior" ? "D, diâmetro exterior" : ROTULOS[ch]; }
 
   function atualizar() {
     desenharResultados();
@@ -493,7 +606,7 @@
 
   function problemas(med) {
     var out = [];
-    med.forEach(function (m) { if (!(m.valor > 0)) out.push(ROTULOS[m.chave] + ": as linhas estão trocadas."); });
+    med.forEach(function (m) { if (!(m.valor > 0)) out.push(rotulo(m.chave) + ": as linhas estão trocadas."); });
     return out;
   }
 
@@ -502,7 +615,7 @@
   function htmlHipoteses() {
     hipotese = Nuvem.hipoteses(L, familia).map(function (h) {
       h.med = Nuvem.medir(h.linhas, familia);
-      h.perfis = Identificar.identificar(familia, h.med, afinacao()).compativeis;
+      h.perfis = identificar(h.med).compativeis;
       return h;
     }).filter(function (h) { return h.perfis.length && h.perfis.length <= 6; });
     return hipotese.map(function (h, i) {
@@ -515,10 +628,15 @@
     }).join("");
   }
 
+  function espessuras(l) {
+    function f(v) { return String(v).replace(".", ","); }
+    return l.length > 4 ? f(l[0]) + " a " + f(l[l.length - 1]) + " (" + l.length + ")" : l.map(f).join(" | ");
+  }
+
   function desenharResultados() {
     var med = Nuvem.medir(L, familia), mal = problemas(med), m = $("#medicoes"), div = $("#perfis"), html;
     m.innerHTML = med.length ? "<table><tbody>" + med.map(function (x) {
-      return "<tr><td>" + ROTULOS[x.chave] + "</td><td><strong>" + fmt(x.valor) + " mm</strong></td></tr>";
+      return "<tr><td>" + rotulo(x.chave) + "</td><td><strong>" + fmt(x.valor) + " mm</strong></td></tr>";
     }).join("") + '</tbody></table><button type="button" id="levar">Levar para a página das medições</button>'
       : '<p class="suave">Ative pelo menos duas linhas do mesmo par.</p>';
     var bt = $("#levar");
@@ -528,7 +646,7 @@
       div.innerHTML = mal.length ? '<div class="caixa aviso">' + mal.join("<br>") + "</div>" : '<p class="suave">Sem medições.</p>';
       return;
     }
-    var r = Identificar.identificar(familia, med, afinacao()), c = r.compativeis;
+    var r = identificar(med), c = r.compativeis;
     var lista = c.length ? c.slice(0, 10) : r.excluidos;
     if (!perfil || !lista.some(function (x) { return x.des === perfil.des; })) perfil = lista[0] || null;
     else perfil = lista.filter(function (x) { return x.des === perfil.des; })[0];
@@ -543,26 +661,31 @@
         r.sugestao.valores.slice(0, 8).map(function (v) { return fmt(v); }).join(" | ") + " mm</div>";
     } else {
       html = '<div class="caixa aviso">Nenhum perfil cabe em todas as janelas. Veja abaixo, a negrito, que medição exclui cada um: ' +
-        "confirme essas linhas (face de fora ou de dentro) ou desative a menos fiável.</div>" + htmlHipoteses();
+        "confirme essas linhas (face de fora ou de dentro) ou desative a menos fiável. Se houver pontos de peças vizinhas, recorte-os.</div>" + htmlHipoteses();
     }
+    var porT = lista.some(function (x) { return x.espessuras; });
     html += "<table><thead><tr><th>Desenhar</th><th>Perfil</th>" + med.map(function (x) {
-      return "<th>" + ROTULOS[x.chave].split(",")[0] + '<br><span class="suave">lido ' + fmt(x.valor) + "</span></th>";
-    }).join("") + "</tr></thead><tbody>" + lista.map(function (x) {
+      return "<th>" + rotulo(x.chave).split(",")[0] + '<br><span class="suave">lido ' + fmt(x.valor) + "</span></th>";
+    }).join("") + (porT ? "<th>t de catálogo<br><span class=\"suave\">mm</span></th>" : "") +
+      '<th>Área<br><span class="suave">cm²</span></th></tr></thead><tbody>' + lista.map(function (x) {
+      var ar = Identificar.textoArea(x, lista);
       return '<tr class="' + (x.des === perfil.des ? "desenhado" : "") + '"><td><input type="radio" name="perfil" value="' + x.des + '"' +
         (x.des === perfil.des ? " checked" : "") + ' aria-label="desenhar ' + x.des + '"></td><td><strong>' + x.des + "</strong></td>" +
         x.desvios.map(function (d) {
           var t = fmt(d.cat) + ' <span class="suave">(' + sinal(d.desvio) + ")</span>";
           return "<td>" + (d.ok ? t : "<strong>" + t + "</strong>") + "</td>";
-        }).join("") + "</tr>";
+        }).join("") + (porT ? "<td>" + espessuras(x.espessuras) + "</td>" : "") +
+        "<td>" + ar.valor + (ar.nota ? ' <span class="suave">(' + ar.nota + ")</span>" : "") + "</td></tr>";
     }).join("") + "</tbody></table>" +
       (quase.length ? '<div class="caixa aviso"><strong>Excluídos por pouco:</strong> ' + quase.map(function (x) {
-        return x.des + " (" + x.fora.map(function (f) {
-          return ROTULOS[f.chave].split(",")[0] + " de catálogo " + fmt(f.cat) + ", lido " + fmt(f.lido);
+        return x.des + " (área " + Identificar.textoArea(x, [x]).valor + " cm²; " + x.fora.map(function (f) {
+          return rotulo(f.chave).split(",")[0] + " de catálogo " + fmt(f.cat) + ", lido " + fmt(f.lido);
         }).join("; ") + ")";
       }).join(", ") + ". Confirme estas linhas antes de os pôr de parte.</div>" : "") +
+      '<p class="suave">' + (porT ? Identificar.NOTA_AREA_TUBOS : Identificar.NOTA_AREA) + "</p>" +
       (c.length > 10 ? '<p class="suave">… e mais ' + (c.length - 10) + ".</p>" : "") +
       '<p class="suave">Entre parênteses, catálogo menos leitura.' + (familia === "L" ?
-      " As abas medem-se até à ponta: confirme as linhas das pontas, onde os pontos soltos enganam.</p>" : " O tracejado no desenho mostra onde a nuvem costuma ler as faces de dentro do perfil escolhido (" +
+      " As abas medem-se até à ponta: confirme as linhas das pontas, onde os pontos soltos enganam.</p>" : familia === "CHS" || familia === "RET" ? "</p>" : " O tracejado no desenho mostra onde a nuvem costuma ler as faces de dentro do perfil escolhido (" +
       fmt(desvioDentro()) + " mm afastadas da posição de catálogo).</p>");
     div.innerHTML = html;
     div.querySelectorAll("[data-hip]").forEach(function (b) {
@@ -582,9 +705,11 @@
   function levar(med) {
     var m = memoria(), vals = {};
     med.forEach(function (x) { vals[x.chave] = { texto: fmt(x.valor), modo: "perp" }; });
-    m.familia = familia;
+    var fam = familia === "CHS" || familia === "RET" ? "TUBO" : familia;
+    if (fam === "TUBO") m.forma = familia;
+    m.familia = fam;
     m.valores = m.valores || {};
-    m.valores[familia] = vals;
+    m.valores[fam] = vals;
     try { localStorage.setItem(MEM_CHAVE, JSON.stringify(m)); } catch (e) {}
     location.href = "index.html";
   }
@@ -613,8 +738,8 @@
   document.querySelectorAll('input[name="fam"]').forEach(function (i) {
     i.addEventListener("change", function () {
       forcada = i.value;
-      // entre I/H e U as linhas são as mesmas; de e para cantoneira, recomeça-se
-      if (familia === "L" || forcada === "L") { recalcular(); return; }
+      // entre I/H e U as linhas são as mesmas; nas outras mudanças, recomeça-se
+      if (grupo(familia) !== "outras" || grupo(forcada) !== "outras") { recalcular(); return; }
       familia = forcada; perfil = null;
       if (familia === "U" && !ladoAlma) ladoAlma = L.a1.pos > (L.e.pos + L.d.pos) / 2 ? 1 : -1;
       atualizar();

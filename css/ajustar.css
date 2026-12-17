@@ -30,7 +30,7 @@ main.larga { max-width: 1320px; }
 .linha .dados { grid-column: 2 / -1; font-size: 0.8rem; color: var(--suave); }
 .linha.inativa .nome { color: var(--suave); font-weight: 400; }
 .cor-fora { color: var(--etq-exterior); } .cor-dentro { color: var(--etq-interior); }
-.cor-bordo { color: var(--etq-minorante); } .cor-alma { color: var(--etq-espessura); }
+.cor-bordo, .cor-centro { color: var(--etq-minorante); } .cor-alma { color: var(--etq-espessura); }
 #painel h2 { margin: 0.6rem 0 0.4rem; }
 #painel h2:first-child { margin-top: 0; }
 #perfis tr.desenhado { background: var(--realce-fundo); }

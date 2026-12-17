@@ -58,7 +58,17 @@ aba maior, a aba menor (leituras mínimas) e a espessura, quando se veem as duas
 Quando a amostra traz pontos de peças vizinhas, «Recortar pontos» guarda só os de dentro de um
 retângulo desenhado na secção; «Repor todos os pontos» desfaz. Se nenhum perfil couber, a página
 experimenta trocar a face de fora pela de dentro nos banzos de que só se vê uma face.
-Ainda não trata tubos, T nem cantoneiras duplas.
+
+Nos tubos redondos ajusta-se uma circunferência: arrasta-se pela linha (diâmetro) ou pela cruz
+(centro) e, ao largar, volta a ajustar-se aos pontos. A página diz que arco se vê e que diâmetro dá
+cada terço da peça. Nos quadrados e retangulares medem-se as faces opostas; onde uma não se vê,
+mede-se até ao bordo da vizinha, e a leitura é um mínimo. Visto só por duas ou três faces, um tubo
+quadrado é igual a uma cantoneira ou a um U: nesse caso é preciso escolher a família à mão.
+
+A tabela dos perfis possíveis mostra a **área da secção** e a diferença para a menor da lista. Nos
+tubos sem espessura medida mostra a gama do catálogo, e não se comparam.
+
+Ainda não trata T nem cantoneiras duplas.
 
 ## Janelas por tipo de medição
 
@@ -93,6 +103,7 @@ As janelas editam-se na «Afinação» da página.
 - `js/perfis.js`, `js/perfis-u.js`, `js/perfis-lt.js`, `js/perfis-tubulares.js` — catálogos
   copiados do Steel_Frames (EN 10365; UPN/UPE; L e T Masterferro; tubos EN 10219). Ao
   atualizar lá, copiar de novo.
+- `js/seccao.js` — propriedades das secções (daqui sai a área), também copiado do Steel_Frames
 - `testes/identificar.js` — `node testes/identificar.js` (casos reais das duas obras de calibração)
 - `testes/nuvem.js` — `node testes/nuvem.js` (amostras sintéticas; corre também as reais se existir
   a pasta `../amostra_perfis`, fora do repositório)

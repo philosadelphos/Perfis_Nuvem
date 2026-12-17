@@ -18,8 +18,8 @@ alinha-a com o eixo, propõe as linhas das faces e mede. O ficheiro não sai do 
 <details>
 <summary>Como preparar a amostra</summary>
 <div class="cartao">
-<p>Corte 10 a 50 cm de uma só peça, longe dos nós, das chapas e das madres. Perfis I, H, U e
-cantoneiras. Não é preciso rodar a nuvem: as diagonais entram como estão. Se vierem pontos de peças
+<p>Corte 10 a 50 cm de uma só peça, longe dos nós, das chapas e das madres. Perfis I, H, U,
+cantoneiras e tubos. Não é preciso rodar a nuvem: as diagonais entram como estão. Se vierem pontos de peças
 vizinhas, use «Recortar pontos» e desenhe um retângulo à volta da peça.</p>
 <p>No CloudCompare, guarde em <strong>LAS</strong> (não em LAZ). As unidades têm de ser metros.</p>
 <p><strong>Face de fora ou de dentro.</strong> É o que mais conta. A alma interrompe a face de dentro
@@ -60,6 +60,8 @@ lê-se h onde se mediu h − t<sub>f</sub>.</p>
       <label><input type="radio" name="fam" value="IH"> I e H</label>
       <label><input type="radio" name="fam" value="U"> U</label>
       <label><input type="radio" name="fam" value="L"> Cantoneira</label>
+      <label><input type="radio" name="fam" value="CHS"> Tubo redondo</label>
+      <label><input type="radio" name="fam" value="RET"> Tubo quadrado ou retangular</label>
     </div>
     <div id="avisos"></div>
     <div id="linhas"></div>
@@ -79,6 +81,7 @@ a confirmar no local (fita ou paquímetro); a decisão final é do projetista.</
 <script src="js/perfis-u.js"></script>
 <script src="js/perfis-lt.js"></script>
 <script src="js/perfis-tubulares.js"></script>
+<script src="js/seccao.js"></script>
 <script src="js/identificar.js"></script>
 <script src="js/nuvem.js"></script>
 <script src="js/ajustar.js"></script>

@@ -127,6 +127,7 @@ var Identificar = (function () {
 
   function candidatosTubo() {
     var out = [], vistos = {};
+    function f(v) { return String(v).replace(".", ","); }
     function junta(des, serie, dmaior, dmenor, t) {
       if (vistos[des]) return;
       vistos[des] = true;
@@ -134,17 +135,31 @@ var Identificar = (function () {
     }
     if (typeof PERFIS_TUBULARES !== "undefined") {
       PERFIS_TUBULARES.CHS.linhas.forEach(function (l) {
-        junta("CHS " + l[0] + "×" + l[1], "CHS", l[0], l[0], l[1]);
+        junta("CHS " + f(l[0]) + "×" + f(l[1]), "CHS", l[0], l[0], l[1]);
       });
       PERFIS_TUBULARES.SHS.linhas.forEach(function (l) {
-        junta("SHS " + l[0] + "×" + l[0] + "×" + l[1], "SHS", l[0], l[0], l[1]);
+        junta("SHS " + f(l[0]) + "×" + f(l[0]) + "×" + f(l[1]), "SHS", l[0], l[0], l[1]);
       });
       PERFIS_TUBULARES.RHS.linhas.forEach(function (l) {
-        junta("RHS " + l[0] + "×" + l[1] + "×" + l[2], "RHS",
+        junta("RHS " + f(l[0]) + "×" + f(l[1]) + "×" + f(l[2]), "RHS",
               Math.max(l[0], l[1]), Math.min(l[0], l[1]), l[2]);
       });
     }
     return out;
+  }
+
+  // --- área da secção -------------------------------------------------------
+  // Em cm², calculada em seccao.js (cópia do Steel_Frames, conferida com os fabricantes).
+  var areas = null;
+  function area(des) {
+    if (!areas) {
+      areas = {};
+      [["todos", "propriedades"], ["todosU", "propriedadesU"], ["todosLT", "propriedadesLT"],
+       ["todosTubos", "propriedadesTubo"]].forEach(function (x) {
+        Seccao[x[0]]().forEach(function (p) { areas[p.nome] = Seccao[x[1]](p).A; });
+      });
+    }
+    return areas[des];
   }
 
   // --- medições possíveis por família --------------------------------------
@@ -242,6 +257,7 @@ var Identificar = (function () {
     },
     TUBO: {
       nome: "Tubos (CHS, SHS, RHS — EN 10219)",
+      formas: { CHS: "redondo", RET: "quadrado ou retangular" },
       candidatos: candidatosTubo,
       medidas: [
         { chave: "dmaior", rotulo: "maior dimensão exterior",
@@ -250,6 +266,12 @@ var Identificar = (function () {
         { chave: "dmenor", rotulo: "menor dimensão exterior",
           faces: "entre as outras duas faces opostas (no CHS e no SHS repete a maior)",
           tipo: "exterior", cat: function (d) { return d.dmenor; } },
+        { chave: "dmaiorm", rotulo: "maior dimensão, de uma face até ao bordo",
+          faces: "quando a face oposta não se vê: da face vista até onde a outra parede acaba — é um MÍNIMO",
+          tipo: "minorante", cat: function (d) { return d.dmaior; } },
+        { chave: "dmenorm", rotulo: "menor dimensão, de uma face até ao bordo",
+          faces: "o mesmo, na outra direção",
+          tipo: "minorante", cat: function (d) { return d.dmenor; } },
         { chave: "t", rotulo: "t, espessura da parede",
           faces: "num topo aberto ou furo (raro na nuvem)",
           tipo: "espessura", cat: function (d) { return d.t; } }
@@ -259,14 +281,18 @@ var Identificar = (function () {
 
   // --- identificação --------------------------------------------------------
   // medidas: [{chave, valor (mm, JÁ corrigido da inclinação)}]
-  // Devolve { compativeis: [...], excluidos: [...], sugestao }
-  function identificar(familiaChave, medidas, af) {
+  // forma (só nos tubos): "CHS" ou "RET"; sem ela, contam todos.
+  // Devolve { compativeis: [...], excluidos: [...], sugestao }; nos tubos sem espessura
+  // medida, cada tamanho aparece uma só vez, com todas as suas espessuras.
+  function identificar(familiaChave, medidas, af, forma) {
     var fam = FAMILIAS[familiaChave];
     if (!fam) throw new Error("família desconhecida: " + familiaChave);
     var defs = {};
     fam.medidas.forEach(function (m) { defs[m.chave] = m; });
 
-    var avaliados = fam.candidatos().map(function (c) {
+    var avaliados = fam.candidatos().filter(function (c) {
+      return !fam.formas || !fam.formas[forma] || (forma === "CHS") === (c.serie === "CHS");
+    }).map(function (c) {
       var desvios = [], fora = [], score = 0;
       medidas.forEach(function (med) {
         var def = defs[med.chave];
@@ -303,7 +329,10 @@ var Identificar = (function () {
     if (compativeis.length > 1) {
       var usadas = {};
       medidas.forEach(function (m) { usadas[m.chave] = true; });
-      if (usadas.tf || usadas.tff) usadas.tf = usadas.tff = true;   // a mesma grandeza
+      [["tf", "tff"], ["dmaior", "dmaiorm"], ["dmenor", "dmenorm"]].forEach(function (g) {   // a mesma grandeza
+        if (usadas[g[0]] || usadas[g[1]]) usadas[g[0]] = usadas[g[1]] = true;
+      });
+      if (forma === "CHS") usadas.dmenor = usadas.dmenorm = true;
       var melhor = null;
       fam.medidas.forEach(function (def) {
         if (usadas[def.chave]) return;
@@ -326,11 +355,60 @@ var Identificar = (function () {
       }
     }
 
+    if (familiaChave === "TUBO" && !medidas.some(function (m) { return m.chave === "t"; })) {
+      compativeis = porTamanho(compativeis);
+      excluidos = porTamanho(excluidos);
+    }
+    [compativeis, excluidos].forEach(function (lista) {
+      lista.forEach(function (a) {
+        a.area = area(a.nomes ? a.nomes[0] : a.des);
+        a.areaMax = a.nomes ? area(a.nomes[a.nomes.length - 1]) : a.area;
+      });
+    });
     return { compativeis: compativeis, excluidos: excluidos.slice(0, 5),
              sugestao: sugestao, total: avaliados.length };
   }
 
+  // Junta os tubos do mesmo tamanho: des sem a espessura, espessuras e nomes por ordem crescente.
+  function porTamanho(lista) {
+    var grupos = {}, out = [];
+    lista.forEach(function (a) {
+      var des = a.des.slice(0, a.des.lastIndexOf("×")), g = grupos[des];
+      if (!g) { g = grupos[des] = Object.assign({}, a, { des: des, todos: [] }); out.push(g); }
+      g.todos.push(a);
+    });
+    out.forEach(function (g) {
+      g.todos.sort(function (a, b) { return a.dims.t - b.dims.t; });
+      g.espessuras = g.todos.map(function (a) { return a.dims.t; });
+      g.nomes = g.todos.map(function (a) { return a.des; });
+      g.dims = g.todos[0].dims;
+      delete g.todos;
+    });
+    return out;
+  }
+
+  // Texto da área, com a diferença para a menor da lista: é o que diz qual das peças
+  // tem menos secção. Sem a espessura dos tubos a comparação não tem sentido: só se dá a gama.
+  // Devolve { valor, nota }.
+  function textoArea(a, lista) {
+    function f(v, c) { return v.toFixed(c).replace(".", ","); }
+    var min = Math.min.apply(null, lista.map(function (x) { return x.area; }));
+    var valor = a.areaMax > a.area ? f(a.area, 1) + " a " + f(a.areaMax, 1) : f(a.area, 1);
+    var p = Math.round((a.area / min - 1) * 100);
+    if (lista.length < 2 || lista.some(function (x) { return x.espessuras; })) return { valor: valor, nota: "" };
+    return { valor: valor, nota: a.area === min ? "a menor" : "+" + p + " %" };
+  }
+
+  var NOTA_AREA_TUBOS = "A área vai da parede mais fina à mais grossa do catálogo: sem medir a espessura, não se pode " +
+    "dizer qual dos tubos resiste mais.";
+  var NOTA_AREA = "A área da secção ordena a resistência à tração e o peso próprio. Numa barra comprimida e esbelta " +
+    "conta também a encurvadura, e a ordem pode ser outra.";
+
   return {
+    NOTA_AREA: NOTA_AREA,
+    NOTA_AREA_TUBOS: NOTA_AREA_TUBOS,
+    area: area,
+    textoArea: textoArea,
     AFINACAO_OMISSAO: AFINACAO_OMISSAO,
     FAMILIAS: FAMILIAS,
     janela: janela,

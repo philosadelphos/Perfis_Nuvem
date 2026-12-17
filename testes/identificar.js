@@ -7,7 +7,7 @@ const vm = require("vm");
 const raiz = path.join(__dirname, "..");
 const ctx = { module: undefined };
 vm.createContext(ctx);
-for (const f of ["perfis.js", "perfis-u.js", "perfis-lt.js", "perfis-tubulares.js", "identificar.js"]) {
+for (const f of ["perfis.js", "perfis-u.js", "perfis-lt.js", "perfis-tubulares.js", "seccao.js", "identificar.js"]) {
   vm.runInContext(fs.readFileSync(path.join(raiz, "js", f), "utf8"), ctx, { filename: f });
 }
 const Identificar = ctx.Identificar;
@@ -125,6 +125,33 @@ r = Identificar.identificar("U", [{ chave: "hm2tf", valor: 111.7 }]);
 ok(nomes(r).includes("UPN 120"), "h−2tf 111,7: UPN 120 (102) compatível");
 r = Identificar.identificar("U", [{ chave: "hm2tf", valor: 112.5 }]);
 ok(!nomes(r).includes("UPN 120"), "h−2tf 112,5: UPN 120 já não");
+
+// --- área da secção ------------------------------------------------------------------
+console.log("Área");
+[["HEA 140", 31.4], ["HEB 120", 34.0], ["UPN 120", 17.0], ["UPE 120", 15.4], ["L 80×80×8", 12.3],
+ ["SHS 130×130×3", 15.01], ["CHS 168,3×4", 20.6]].forEach(x => {
+  const a = Identificar.area(x[0]);
+  ok(Math.abs(a / x[1] - 1) < 0.01, x[0] + ": " + (a || 0).toFixed(2) + " cm² (catálogo " + x[1] + ")");
+});
+const semArea = [];
+["IH", "U", "L", "T", "TUBO"].forEach(f => Identificar.FAMILIAS[f].candidatos().forEach(c => {
+  if (!(Identificar.area(c.des) > 0)) semArea.push(c.des);
+}));
+ok(!semArea.length, "todos os candidatos têm área" + (semArea.length ? ": faltam " + semArea.slice(0, 5) : ""));
+r = Identificar.identificar("IH", [{ chave: "hmtf", valor: 127.4 }]);
+const texto = r.compativeis.map(c => c.des + " " + Identificar.textoArea(c, r.compativeis).nota);
+ok(texto.filter(t => /a menor$/.test(t)).length === 1, "só uma peça é a de menor área (" + texto.join("; ") + ")");
+
+// --- tubos ---------------------------------------------------------------------------
+console.log("Tubos");
+r = Identificar.identificar("TUBO", [{ chave: "dmaior", valor: 139 }], undefined, "CHS");
+ok(r.compativeis.every(c => c.serie === "CHS") && nomes(r)[0] === "CHS 139,7", "redondo de 139: só CHS, um por tamanho");
+ok(r.compativeis[0].espessuras.length > 3 && r.compativeis[0].areaMax > r.compativeis[0].area, "com a gama de espessuras e de áreas");
+r = Identificar.identificar("TUBO", [{ chave: "dmaior", valor: 139 }, { chave: "t", valor: 4.1 }], undefined, "CHS");
+ok(nomes(r).includes("CHS 139,7×4") && !r.compativeis[0].espessuras, "com a espessura medida, cada espessura é um perfil");
+r = Identificar.identificar("TUBO", [{ chave: "dmaior", valor: 100.5 }, { chave: "dmenorm", valor: 47 }], undefined, "RET");
+ok(nomes(r).includes("RHS 100×50") && !nomes(r).includes("SHS 100×100") && r.compativeis.every(c => c.serie !== "CHS"),
+   "100,5 entre faces e 47 até ao bordo: RHS 100×50");
 
 // --- janelas editáveis ---------------------------------------------------------------
 console.log("Afinação");
